@@ -70,18 +70,23 @@ class CatalogRepositoryImpl implements CatalogRepository {
     // 展开成正式名（Evangelion / Shingeki no Kyojin…）再查一遍。
     final queries = expandSearchQuery(kw);
 
+    // 三个源都查：次元城（能直接播，中文标题）+ B 站 + AniList。
+    // 只查后两个的话，次元城独家的番（比如《学生会也有洞！》）搜不出来。
     final results = await Future.wait([
+      _safeCycaniSearch(queries.first, page),
       _safeBiliSearch(queries.first, page),
       _safeAniListSearch(queries.first, page),
     ]);
-    final biliPage = results[0];
-    final aniListPage = results[1];
+    final cycaniPage = results[0];
+    final biliPage = results[1];
+    final aniListPage = results[2];
 
     // 扩展词只查第一页，用来补充结果
     final expanded = <AnimeSummary>[];
     if (page == 1 && queries.length > 1) {
       final extra = await Future.wait([
         for (final query in queries.skip(1)) ...[
+          _safeCycaniSearch(query, 1),
           _safeBiliSearch(query, 1),
           _safeAniListSearch(query, 1),
         ],
@@ -95,9 +100,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
     // 例：B 站只有「芙莉莲」S1，AniList 能补出 S2 / 迷你动画。
     final bridged = page == 1 ? await _bridgeSeasons(biliPage.items) : const <AnimeSummary>[];
 
+    // 次元城放主源：能直接播，且中文标题最贴近用户输入
     var merged = CatalogMerger.merge(
-      biliPage.items,
-      [...aniListPage.items, ...expanded, ...bridged],
+      cycaniPage.items,
+      [...biliPage.items, ...aniListPage.items, ...expanded, ...bridged],
       trace: (message) => logger.debug('merge', message),
     );
 
@@ -108,6 +114,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
         logger.debug('catalog', '搜索「$kw」无结果，尝试联想：$suggestions');
         final retried = <Future<CatalogPage>>[];
         for (final suggestion in suggestions.take(2)) {
+          retried.add(_safeCycaniSearch(suggestion, 1));
           retried.add(_safeBiliSearch(suggestion, 1));
           retried.add(_safeAniListSearch(suggestion, 1));
         }
@@ -135,7 +142,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
     return CatalogPage(
       items: merged,
       page: page,
-      hasMore: biliPage.hasMore || aniListPage.hasMore,
+      hasMore: cycaniPage.hasMore || biliPage.hasMore || aniListPage.hasMore,
     );
   }
 
@@ -145,6 +152,15 @@ class CatalogRepositoryImpl implements CatalogRepository {
     } catch (e) {
       logger.debug('catalog', '联想失败（$keyword）：$e');
       return const [];
+    }
+  }
+
+  Future<CatalogPage> _safeCycaniSearch(String keyword, int page) async {
+    try {
+      return await cycani.search(keyword, page: page);
+    } catch (e) {
+      logger.warn('catalog', '次元城搜索失败（$keyword）：$e');
+      return const CatalogPage(items: [], page: 1, hasMore: false);
     }
   }
 

@@ -82,7 +82,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     return PageScaffold(
       title: '搜索',
-      subtitle: '同时搜索 B 站与 AniList（中文/西文都可以），并用日文原名补齐季',
+      subtitle: '同时搜索 次元城 / B 站 / AniList（中文、日文、西文都可以）',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -156,7 +156,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ] else ...[
             SectionHeader(
               title: '「$_keyword」的结果',
-              description: 'B 站 + AniList 合并，标注来源',
+              description: '次元城 + B 站 + AniList 合并',
             ),
             PagedGridView(
               resetToken: _keyword,
