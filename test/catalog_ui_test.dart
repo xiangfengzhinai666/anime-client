@@ -99,4 +99,22 @@ void main() {
 
     await shutdownApp(tester);
   });
+
+  testWidgets('搜索页副标题按源注册表动态展示', (tester) async {
+    final db = newMemoryDatabase();
+    addTearDown(db.close);
+    useDesktopSize(tester);
+
+    await bootApp(tester, db);
+    await tester.tap(find.text('搜索').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 源列表来自 registry，不是写死的文案
+    expect(find.textContaining('次元城'), findsWidgets);
+    expect(find.textContaining('B站'), findsWidgets);
+    expect(find.textContaining('AniList'), findsWidgets);
+
+    await shutdownApp(tester);
+  });
 }

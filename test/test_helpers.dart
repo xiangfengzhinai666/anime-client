@@ -71,6 +71,13 @@ final AnimeDetail demoDetail = AnimeDetail(
 
 /// 不联网的元数据仓库。
 class FakeCatalogRepository implements CatalogRepository {
+  @override
+  List<CatalogSource> get searchSources => const [
+        CatalogSource.cycani,
+        CatalogSource.bili,
+        CatalogSource.anilist,
+      ];
+
   FakeCatalogRepository({
     List<AnimeSummary>? items,
     AnimeDetail? detail,

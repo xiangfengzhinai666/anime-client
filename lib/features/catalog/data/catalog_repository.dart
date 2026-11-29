@@ -3,6 +3,7 @@ import '../../../core/storage/daos.dart';
 import 'anilist_catalog.dart';
 import 'bili_catalog.dart';
 import 'catalog_merge.dart';
+import 'catalog_sources.dart';
 import 'search_aliases.dart';
 import 'cycani_catalog.dart';
 import 'catalog_models.dart';
@@ -16,6 +17,8 @@ import 'catalog_models.dart';
 /// - 详情：按 `source:id` 前缀路由到对应源，结果落库缓存 6 小时。
 /// - 补充：B 站条目会用日文原名去 AniList 找同番，补角色表与简介。
 abstract class CatalogRepository {
+  /// 参与搜索的源（顺序即优先级），给 UI 显示用。
+  List<CatalogSource> get searchSources;
   Future<CatalogPage> search(String keyword, {int page});
 
   Future<CatalogPage> browse({
@@ -46,7 +49,25 @@ class CatalogRepositoryImpl implements CatalogRepository {
     required this.cycani,
     required this.cache,
     required this.logger,
-  });
+    List<CatalogSourceAdapter>? adapters,
+  }) : adapters = adapters ??
+            defaultCatalogAdapters(
+              bili: bili,
+              anilist: anilist,
+              cycani: cycani,
+            );
+
+  /// 搜索/详情使用的源适配器（按 priority 排序）。
+  final List<CatalogSourceAdapter> adapters;
+
+  List<CatalogSourceAdapter> get _ordered {
+    final list = [...adapters]..sort((a, b) => a.priority.compareTo(b.priority));
+    return list;
+  }
+
+  @override
+  List<CatalogSource> get searchSources =>
+      _ordered.map((a) => a.source).toList();
 
   static final RegExp _cjk = RegExp(r'[\u4e00-\u9fff\u3040-\u30ff]');
 
@@ -65,45 +86,49 @@ class CatalogRepositoryImpl implements CatalogRepository {
       return const CatalogPage(items: [], page: 1, hasMore: false);
     }
 
-    // 两个源都查：中文/西文一视同仁。
-    // 另外做"查询扩展"：缩写/俗称（EVA、巨人、咒术）在各站点往往搜不到，
-    // 展开成正式名（Evangelion / Shingeki no Kyojin…）再查一遍。
+    // 查询扩展：缩写/俗称（EVA、巨人、咒术）展开成正式名再查
     final queries = expandSearchQuery(kw);
+    // 所有已注册的源（新的源加进适配器列表即可，这里不用改）
+    final ordered = _ordered;
 
-    // 三个源都查：次元城（能直接播，中文标题）+ B 站 + AniList。
-    // 只查后两个的话，次元城独家的番（比如《学生会也有洞！》）搜不出来。
-    final results = await Future.wait([
-      _safeCycaniSearch(queries.first, page),
-      _safeBiliSearch(queries.first, page),
-      _safeAniListSearch(queries.first, page),
-    ]);
-    final cycaniPage = results[0];
-    final biliPage = results[1];
-    final aniListPage = results[2];
+    // 每个源各查一次，单个源失败不影响其它源
+    final pages = <CatalogSource, CatalogPage>{};
+    await Future.wait(ordered.map((adapter) async {
+      pages[adapter.source] = await _safeSearch(adapter, queries.first, page);
+    }));
 
-    // 扩展词只查第一页，用来补充结果
+    // 扩展词只查第一页
     final expanded = <AnimeSummary>[];
     if (page == 1 && queries.length > 1) {
-      final extra = await Future.wait([
-        for (final query in queries.skip(1)) ...[
-          _safeCycaniSearch(query, 1),
-          _safeBiliSearch(query, 1),
-          _safeAniListSearch(query, 1),
-        ],
-      ]);
-      for (final result in extra) {
+      final tasks = <Future<CatalogPage>>[];
+      for (final query in queries.skip(1)) {
+        for (final adapter in ordered) {
+          tasks.add(_safeSearch(adapter, query, 1));
+        }
+      }
+      for (final result in await Future.wait(tasks)) {
         expanded.addAll(result.items);
       }
     }
 
-    // 日文桥：B 站结果自带 org_title（日文原名），用它去 AniList 补全所有季。
-    // 例：B 站只有「芙莉莲」S1，AniList 能补出 S2 / 迷你动画。
-    final bridged = page == 1 ? await _bridgeSeasons(biliPage.items) : const <AnimeSummary>[];
+    // 日文桥：拿 B 站条目的日文原名去 AniList 补季
+    final biliPage = pages[CatalogSource.bili];
+    final bridged = page == 1 && biliPage != null
+        ? await _bridgeSeasons(biliPage.items)
+        : const <AnimeSummary>[];
 
-    // 次元城放主源：能直接播，且中文标题最贴近用户输入
-    var merged = CatalogMerger.merge(
-      cycaniPage.items,
-      [...biliPage.items, ...aniListPage.items, ...expanded, ...bridged],
+    // 按 priority 依次合并：能直接播的源排前面
+    var merged = <AnimeSummary>[];
+    for (final adapter in ordered) {
+      merged = CatalogMerger.merge(
+        merged,
+        pages[adapter.source]?.items ?? const [],
+        trace: (message) => logger.debug('merge', message),
+      );
+    }
+    merged = CatalogMerger.merge(
+      merged,
+      [...expanded, ...bridged],
       trace: (message) => logger.debug('merge', message),
     );
 
@@ -112,15 +137,14 @@ class CatalogRepositoryImpl implements CatalogRepository {
       final suggestions = await _suggestQueries(kw);
       if (suggestions.isNotEmpty) {
         logger.debug('catalog', '搜索「$kw」无结果，尝试联想：$suggestions');
-        final retried = <Future<CatalogPage>>[];
+        final tasks = <Future<CatalogPage>>[];
         for (final suggestion in suggestions.take(2)) {
-          retried.add(_safeCycaniSearch(suggestion, 1));
-          retried.add(_safeBiliSearch(suggestion, 1));
-          retried.add(_safeAniListSearch(suggestion, 1));
+          for (final adapter in ordered) {
+            tasks.add(_safeSearch(adapter, suggestion, 1));
+          }
         }
-        final pages = await Future.wait(retried);
         final rescued = <AnimeSummary>[];
-        for (final result in pages) {
+        for (final result in await Future.wait(tasks)) {
           rescued.addAll(result.items);
         }
         logger.debug(
@@ -134,16 +158,30 @@ class CatalogRepositoryImpl implements CatalogRepository {
         );
       }
     }
+
     logger.debug(
       'merge',
-      '主源 ${biliPage.items.length} 条 → 合并后 ${merged.length} 条',
+      '${ordered.length} 个源 → 合并后 ${merged.length} 条',
     );
 
     return CatalogPage(
       items: merged,
       page: page,
-      hasMore: cycaniPage.hasMore || biliPage.hasMore || aniListPage.hasMore,
+      hasMore: ordered.any((a) => pages[a.source]?.hasMore == true),
     );
+  }
+
+  Future<CatalogPage> _safeSearch(
+    CatalogSourceAdapter adapter,
+    String keyword,
+    int page,
+  ) async {
+    try {
+      return await adapter.search(keyword, page: page);
+    } catch (e) {
+      logger.warn('catalog', '${adapter.source.label} 搜索失败（$keyword）：$e');
+      return const CatalogPage(items: [], page: 1, hasMore: false);
+    }
   }
 
   Future<List<String>> _suggestQueries(String keyword) async {
@@ -152,38 +190,6 @@ class CatalogRepositoryImpl implements CatalogRepository {
     } catch (e) {
       logger.debug('catalog', '联想失败（$keyword）：$e');
       return const [];
-    }
-  }
-
-  Future<CatalogPage> _safeCycaniSearch(String keyword, int page) async {
-    try {
-      return await cycani.search(keyword, page: page);
-    } catch (e) {
-      logger.warn('catalog', '次元城搜索失败（$keyword）：$e');
-      return const CatalogPage(items: [], page: 1, hasMore: false);
-    }
-  }
-
-  Future<CatalogPage> _safeBiliSearch(String keyword, int page) async {
-    try {
-      return await bili.search(keyword, page: page);
-    } catch (e) {
-      logger.warn('catalog', 'B 站搜索失败（$keyword）：$e');
-      return const CatalogPage(items: [], page: 1, hasMore: false);
-    }
-  }
-
-  Future<CatalogPage> _safeAniListSearch(String keyword, int page) async {
-    try {
-      return await anilist.search(keyword, page: page);
-    } catch (e) {
-      logger.warn('catalog', 'AniList 搜索失败（$keyword）：$e');
-      return CatalogPage(
-        items: const [],
-        page: 1,
-        hasMore: false,
-        source: CatalogSource.anilist,
-      );
     }
   }
 
@@ -269,11 +275,21 @@ class CatalogRepositoryImpl implements CatalogRepository {
     final source = CatalogSource.parse(parts.first);
     final sourceId = parts.length > 1 ? parts.sublist(1).join(':') : '';
 
-    final detail = switch (source) {
-      CatalogSource.bili => await bili.detail(sourceId),
-      CatalogSource.anilist => await anilist.detail(sourceId),
-      CatalogSource.cycani => await cycani.detail(sourceId),
-    };
+    // 优先走适配器（新源接进来后这里不用改）
+    CatalogSourceAdapter? adapter;
+    for (final candidate in adapters) {
+      if (candidate.source == source) {
+        adapter = candidate;
+        break;
+      }
+    }
+    final detail = adapter != null
+        ? await adapter.detail(sourceId)
+        : switch (source) {
+            CatalogSource.bili => await bili.detail(sourceId),
+            CatalogSource.anilist => await anilist.detail(sourceId),
+            CatalogSource.cycani => await cycani.detail(sourceId),
+          };
 
     await cache.put(internalId, detail.toJson());
     return detail;
