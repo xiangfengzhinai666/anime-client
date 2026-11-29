@@ -16,6 +16,11 @@ class DevEnv {
   /// 截图时自动填好搜索词（仅搜索页使用）。
   static const String queryKey = 'DSH_SHOT_QUERY';
 
+  /// 截图时自动进入全屏（播放页用，验证全屏下的窗口按钮）。
+  static const String fullscreenKey = 'DSH_SHOT_FULLSCREEN';
+
+  static bool get shotFullscreen => _env[fullscreenKey] == '1';
+
   /// 截图时预先滚动到某个位置（像素），用于截取长页面的下半部分。
   static const String scrollKey = 'DSH_SHOT_SCROLL';
 

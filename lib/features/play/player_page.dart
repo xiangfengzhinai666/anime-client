@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_tokens.dart';
+import '../../core/utils/dev_env.dart';
 import '../../core/logging/app_logger.dart';
 import '../catalog/catalog_providers.dart';
 import '../catalog/data/catalog_models.dart';
@@ -118,6 +119,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     _log = ref.read(appLoggerProvider);
     _bindPlayer();
     _load();
+    if (DevEnv.shotFullscreen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _toggleFullscreen();
+      });
+    }
     // 截图/调试用：直接展开弹幕面板
     if (Platform.environment['DSH_SHOT_PANEL'] == '1') {
       _showDanmakuPanel = true;
@@ -313,6 +319,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     _hideTimer?.cancel();
     _saveTimer?.cancel();
     _save();
+    if (_fullscreen) {
+      windowManager.setFullScreen(false).catchError((_) {});
+    }
     windowManager.removeListener(this);
     for (final sub in _subs) {
       sub.cancel();
@@ -555,12 +564,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     );
   }
 
-  void _back() {
+  Future<void> _back() async {
+    // 全屏下直接返回会让主界面也停在全屏，先还原窗口
+    if (_fullscreen) {
+      _fullscreen = false;
+      await windowManager.setFullScreen(false);
+    }
+    if (!mounted) return;
     if (context.canPop()) {
       context.pop();
     } else {
       context.go('/');
     }
+  }
+
+  /// 最小化到任务栏（全屏时没有系统标题栏，需要播放器自己提供）
+  Future<void> _minimize() async {
+    await windowManager.minimize();
   }
 
   Future<void> _openLogin() async {
@@ -605,7 +625,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   Widget _buildChrome(String title) {
     return Column(
       children: [
-        _TopBar(title: title, onBack: _back, onFullscreen: _toggleFullscreen),
+        _TopBar(
+          title: title,
+          onBack: _back,
+          onFullscreen: _toggleFullscreen,
+          fullscreen: _fullscreen,
+          onMinimize: _minimize,
+        ),
         const Spacer(),
         _BottomBar(
           playing: _playing,
@@ -672,11 +698,15 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.onBack,
     required this.onFullscreen,
+    required this.fullscreen,
+    required this.onMinimize,
   });
 
   final String title;
   final VoidCallback onBack;
   final VoidCallback onFullscreen;
+  final bool fullscreen;
+  final VoidCallback onMinimize;
 
   @override
   Widget build(BuildContext context) {
@@ -707,11 +737,29 @@ class _TopBar extends StatelessWidget {
                   ?.copyWith(color: Colors.white),
             ),
           ),
+          // 全屏时系统标题栏被隐藏，这里补上最小化 / 还原 / 关闭
+          if (fullscreen)
+            IconButton(
+              onPressed: onMinimize,
+              icon: const Icon(Icons.remove_rounded, color: Colors.white),
+              tooltip: '最小化',
+            ),
           IconButton(
             onPressed: onFullscreen,
-            icon: const Icon(Icons.fullscreen_rounded, color: Colors.white),
-            tooltip: '全屏（F）',
+            icon: Icon(
+              fullscreen
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
+              color: Colors.white,
+            ),
+            tooltip: fullscreen ? '退出全屏（Esc）' : '全屏（F）',
           ),
+          if (fullscreen)
+            IconButton(
+              onPressed: onBack,
+              icon: const Icon(Icons.close_rounded, color: Colors.white),
+              tooltip: '关闭播放（Esc）',
+            ),
         ],
       ),
     );
