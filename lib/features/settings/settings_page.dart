@@ -121,7 +121,7 @@ class SettingsPage extends ConsumerWidget {
                     _InfoRow(
                       icon: Icons.info_outline_rounded,
                       label: '版本',
-                      value: '${AppInfo.version} · ${AppInfo.stage} 骨架',
+                      value: AppInfo.version,
                     ),
                     const Divider(height: 1),
                     _InfoRow(

@@ -7,8 +7,8 @@ class AppInfo {
 
   static const String name = 'anime_client';
   static const String displayName = 'Anime Client';
-  static const String version = '0.1.0';
+  static const String version = '0.6.0';
   static const String description = '追番客户端（个人自用）';
   static const String repository = 'https://github.com/xiangfengzhinai666/anime-client';
-  static const String stage = 'S3';
+  static const String stage = 'S6';
 }

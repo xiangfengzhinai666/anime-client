@@ -1,7 +1,7 @@
 name: anime_client
 description: "追番客户端（个人自用，AniCh 形态复刻）"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.6.0+6
 
 environment:
   sdk: ^3.13.7

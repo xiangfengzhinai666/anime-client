@@ -65,7 +65,7 @@ class ProfilePage extends ConsumerWidget {
               _MenuTile(
                 icon: Icons.info_outline_rounded,
                 title: AppInfo.displayName,
-                subtitle: '版本 ${AppInfo.version}（${AppInfo.stage} 骨架）',
+                subtitle: '版本 ${AppInfo.version}',
                 onTap: () => context.push('/settings'),
               ),
               _MenuTile(
