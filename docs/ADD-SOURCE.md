@@ -72,3 +72,10 @@ defaultCatalogAdapters(
 
 - 新源如果**没有播放地址**，详情页点播放会走「自动找源」，不会报错；
 - 弹幕源和播放源是两套注册表：加了播放源之后，弹幕要不要跟着加见 `danmaku_repository.dart`。
+
+## 接入可播放站点
+
+1. 确认目录适配器的详情返回真实集号和可解析的分集 ID。当前历史和追番表使用数字站点 ID，非数字 ID 需要先调整存储逻辑。
+2. 在 `playbackSourcesProvider` 注册 `PlaySourceAdapter`，复用同一条目录适配器。用 `canPlay` 判断该集是否可解析，`lines` 按需取得新鲜的地址，不能把签名链接写入匹配表。线路名称要稳定、唯一且不包含链接。
+3. `danmaku` 声明该站可用来源。次元城的服务端弹幕只接受它自己的分集 ID。单条 `PlayLine.danmaku` 留空继承站点设置，传入空集合可明确禁止弹幕，传入集合只能缩小范围。
+4. 验证自动匹配、人工改绑、缺集、鉴权异常、首帧超时、换线续播和来源切换。测试入口见 `test/s7_mapping_test.dart` 和 `test/s7_lines_test.dart`。

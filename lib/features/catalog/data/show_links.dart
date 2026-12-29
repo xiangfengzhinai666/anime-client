@@ -121,7 +121,7 @@ class ShowLinkStore {
 
   Future<void> remove(ShowLink link) => dao.update(key, (raw) {
     final current = ShowLinks.decode(raw);
-    if (current.fromCatalog(link.catalog.id)?.play.id != link.play.id) {
+    if (current.fromCatalog(link.catalog.id)?.destination != link.destination) {
       throw StateError('匹配已变更，请重新打开');
     }
     return current.unlink(link.catalog.id).encode();

@@ -123,6 +123,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
   @override
   void initState() {
     super.initState();
+    _reset(widget.position);
     _ticker = createTicker(_onTick)..start();
   }
 

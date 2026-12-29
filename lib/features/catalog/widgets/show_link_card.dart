@@ -276,11 +276,12 @@ class _LinkDialogState extends ConsumerState<_LinkDialog> {
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _message = '保存失败，请检查本机存储后重试';
           _busy = false;
         });
+      }
     }
   }
 

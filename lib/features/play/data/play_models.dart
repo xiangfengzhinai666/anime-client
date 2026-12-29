@@ -1,9 +1,21 @@
+import '../../danmaku/data/danmaku_models.dart';
+
 /// 一条播放线路（次元城返回的 name/url）。
 class PlayLine {
-  const PlayLine({required this.name, required this.url});
+  const PlayLine({required this.name, required this.url, this.danmaku});
 
   final String name;
   final String url;
+  /// null 继承播放源，空集合明确禁用这条线路的全部弹幕。
+  final Set<DanmakuSource>? danmaku;
+
+  Set<DanmakuSource> allowedSources(Set<DanmakuSource> enabled,
+      Set<DanmakuSource> supported, String sectionId) {
+    final result = enabled.intersection(supported);
+    if (danmaku != null) result.retainAll(danmaku!);
+    if (sectionId.isEmpty) result.remove(DanmakuSource.server);
+    return result;
+  }
 
   @override
   String toString() => 'PlayLine($name)';

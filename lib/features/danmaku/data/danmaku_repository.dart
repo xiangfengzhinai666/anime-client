@@ -22,8 +22,6 @@ class DanmakuRepository {
         _cache = cache,
         _logger = logger;
 
-
-
   final ApiClient _client;
   final CatalogCacheDao _cache;
   final AppLogger _logger;

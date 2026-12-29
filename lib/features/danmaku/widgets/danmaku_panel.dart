@@ -3,10 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_tokens.dart';
 import '../danmaku_settings.dart';
+import '../danmaku_providers.dart';
+import '../../../app/providers/app_providers.dart';
 
 /// 播放页里的弹幕设置面板（右侧抽屉）。
 class DanmakuPanel extends ConsumerWidget {
-  const DanmakuPanel({super.key, required this.onClose});
+  const DanmakuPanel({super.key, required this.onClose, this.internalId});
+
+  final String? internalId;
 
   final VoidCallback onClose;
 
@@ -48,6 +52,7 @@ class DanmakuPanel extends ConsumerWidget {
                     onChanged: notifier.setEnabled,
                     title: const Text('默认开关'),
                   ),
+                  if (internalId != null) _TimingRow(id:internalId!),
                   SwitchListTile(
                     dense: true,
                     value: settings.showScroll,
@@ -269,5 +274,38 @@ class DanmakuEntryButton extends StatelessWidget {
       tooltip: '弹幕设置',
       splashRadius: AppRadius.md,
     );
+  }
+}
+
+class _TimingRow extends ConsumerWidget {
+  const _TimingRow({required this.id});
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offset = ref.watch(danmakuOffsetProvider(id)).valueOrNull ?? 0;
+    final store = DanmakuTiming(ref.read(settingsDaoProvider),id);
+    Future<void> update(int delta) async {
+      try {
+        if (delta == 0) {
+          await store.reset();
+        } else {
+          await store.adjust(delta);
+        }
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('无法保存弹幕时间')));
+        }
+      }
+    }
+    final label = offset == 0 ? '同步' : '${offset < 0 ? "提前" : "延迟"} ${(offset.abs()/1000).toStringAsFixed(1)} 秒';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal:16),
+      child: Row(children:[
+        Expanded(child: Text('本番弹幕 · $label', style: const TextStyle(color:Colors.white70,fontSize:13))),
+        IconButton(tooltip:'提前 0.5 秒',onPressed:offset <= -120000 ? null : ()=>update(-500), icon:const Icon(Icons.remove)),
+        IconButton(tooltip:'延迟 0.5 秒',onPressed:offset >= 120000 ? null : ()=>update(500), icon:const Icon(Icons.add)),
+        IconButton(tooltip:'恢复同步',onPressed:offset==0 ? null : ()=>update(0), icon:const Icon(Icons.restart_alt)),
+      ]));
   }
 }

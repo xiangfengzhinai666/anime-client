@@ -2,7 +2,7 @@
 
 Windows 优先的追番客户端，参照 [Sle2p/AniCh](https://github.com/Sle2p/AniCh) 的产品形态**重新实现**（非 fork：上游无 LICENSE，且其 1.5.x 版本不开源）。
 
-> 当前状态：**v0.6.1** · [S6.1 修复记录](docs/S6.1-REPORT.md) · 续播、历史和跨源匹配回归通过。S7 计划接入多播放源。
+> 当前状态：**v0.7.0 测试版** · [S7 验证记录](docs/S7-REPORT.md) · 手动对集、自动换线和按番调整弹幕时间。当前在线播放源为次元城，另支持本地文件。
 > 阶段报告：[S3](docs/S3-REPORT.md) · [S3 复验](docs/S3-VERIFY.md) · [S4（进行中）](docs/S4-REPORT.md) · [S4 长播测试](docs/S4-LONGPLAY.md) · [S5](docs/S5-REPORT.md) · [加新源](docs/ADD-SOURCE.md) · [S6 打包](docs/S6-REPORT.md) · [S7 计划](docs/S7-PLAN.md) · 待办与延后项：[docs/BACKLOG.md](docs/BACKLOG.md)  
 > 阶段报告：[S0](docs/S0-REPORT.md) · [S0 复验](docs/S0-VERIFY.md) · [S1](docs/S1-REPORT.md) · [S1 复验](docs/S1-VERIFY.md) · [S2](docs/S2-REPORT.md)
 
@@ -77,8 +77,9 @@ lib/
 | S4 | 弹幕引擎 + 多路数据 | 🚧 进行中（次元城 + B站 已通） |
 | S5 | 追番 / 收藏 / 历史 | ✅ 完成 |
 | S6 | 打包（exe / 安装器） | ✅ 完成 |
-| S6.1 | 续播、历史、匹配与设置修复 | 自动化测试通过，待在线长播 |
-| S7 | 多源 + 四路弹幕（Tier 2） | 待开始 |
+| S6.1 | 续播、历史、匹配与设置修复 | [自动化测试通过](docs/S6.1-REPORT.md)，用户已完成联网及长播复验 |
+| S7.0–7.3 | 番剧映射、播放源注册、自动换线、弹幕路由 | Windows 测试版 |
+| S7.4–7.7 | 更多播放源、弹幕服务、更新提醒与回归 | 待接入及验证 |
 | S8 | 超分 / 下载 / PIP / Android（Tier 3） | 待开始 |
 
 ## 约定

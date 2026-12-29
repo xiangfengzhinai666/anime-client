@@ -20,6 +20,7 @@ import '../danmaku/danmaku_settings.dart';
 import '../danmaku/widgets/danmaku_overlay.dart';
 import '../danmaku/widgets/danmaku_panel.dart';
 import 'arrow_key_gesture.dart';
+import 'data/line_session.dart';
 import 'data/play_models.dart';
 import 'play_providers.dart';
 import 'widgets/cycani_login_dialog.dart';
@@ -27,7 +28,7 @@ import 'widgets/cycani_login_dialog.dart';
 /// 播放页。
 ///
 /// 两种模式：
-/// - 在线：`/watch/{source}:{id}/{episode}`，分集经次元城换播放地址；
+/// - 在线：`/watch/{source}:{id}/{episode}`，由对应的播放源取得线路；
 /// - 本地：`/watch/local?path=...`，直接播本地文件（不依赖任何账号）。
 class PlayerPage extends ConsumerStatefulWidget {
   const PlayerPage({
@@ -48,8 +49,8 @@ class PlayerPage extends ConsumerStatefulWidget {
 }
 
 class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
-  late final Player _player;
-  late final VideoController _controller;
+  late Player _player;
+  late VideoController _controller;
   late final void Function({
     required AnimeSummary? summary,
     required int episode,
@@ -58,7 +59,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     required String episodeTitle,
   }) _saveProgress;
   late final AppLogger _log;
-  late final Widget _video;
+  late Widget _video;
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -68,6 +69,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   bool _fullscreen = false;
   bool _muted = false;
   bool _ready = false;
+  bool _connecting = false;
+  bool _usedPlayer = false;
+  int _retryPosition = 0;
+  FrameProbe? _probe;
+  LineSession? _session;
+  String get _lineKey => 'play.lastLine.v1:${widget.internalId}';
+
   String? _error;
   String _errorTitle = '播放失败';
 
@@ -97,27 +105,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   void initState() {
     super.initState();
     windowManager.addListener(this);
-    _player = Player();
-    _controller = VideoController(_player);
-    // 限制 mpv 的前向/回退缓存：长播时默认缓存能涨到几百 MB
-    final platform = _player.platform;
-    if (platform is NativePlayer) {
-      platform.setProperty('demuxer-max-bytes', '64MiB');
-      platform.setProperty('demuxer-max-back-bytes', '24MiB');
-      platform.getProperty('demuxer-max-bytes').then((value) {
-        _log.debug('play', 'mpv demuxer-max-bytes=$value');
-      });
-    }
-    // 只创建一次：控件层频繁 setState 时不要重建 Video（重建纹理容易卡死）
-    _video = Video(
-      controller: _controller,
-      controls: NoVideoControls,
-      fit: BoxFit.contain,
-    );
     // 提前拿好保存函数：dispose 阶段再用 ref 会抛异常（导致进度没写进去）
     _saveProgress = ref.read(saveProgressProvider);
     _log = ref.read(appLoggerProvider);
-    _bindPlayer();
+    _createPlayer();
     _load();
     if (DevEnv.shotFullscreen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -136,6 +127,44 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
   }
 
+  void _createPlayer() {
+    _player = Player();
+    _controller = VideoController(_player);
+    // 限制 mpv 的前向/回退缓存：长播时默认缓存能涨到几百 MB
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      platform.setProperty('demuxer-max-bytes', '64MiB');
+      platform.setProperty('demuxer-max-back-bytes', '24MiB');
+      platform.getProperty('demuxer-max-bytes').then((value) {
+        _log.debug('play', 'mpv demuxer-max-bytes=$value');
+      });
+    }
+    // 每条线路只创建一次：控件层频繁 setState 时不要重建 Video（重建纹理容易卡死）
+    _video = Video(
+      key: ObjectKey(_player),
+      controller: _controller,
+      controls: NoVideoControls,
+      fit: BoxFit.contain,
+    );
+    _bindPlayer();
+  }
+
+  void _releasePlayer() {
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    _subs.clear();
+    final old = _player;
+    unawaited(() async {
+      try {
+        await old.stop().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // 即使连接超时也要尝试释放底层资源。
+      }
+      await old.dispose().catchError((_) {});
+    }());
+  }
+
   void _bindPlayer() {
     _subs.add(_player.stream.playing.listen((v) => setState(() => _playing = v)));
     _subs.add(_player.stream.buffering
@@ -149,6 +178,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     _subs.add(_player.stream.rate.listen((v) => setState(() => _speed = v)));
     _subs.add(_player.stream.completed.listen((value) {
       if (!mounted) return;
+      if (!_ready) return;
       if (!value) {
         setState(() => _completed = false);
         return;
@@ -163,14 +193,21 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       setState(() => _completed = true);
     }));
     _subs.add(_player.stream.error.listen((e) {
-      if (e.trim().isEmpty) return;
-      setState(() {
-        _errorTitle = '播放出错';
-        _error = e;
-      });
+      if (!mounted || e.trim().isEmpty) return;
+      if (_connecting) {
+        _probe?.fail(e);
+      } else if ((_ready || widget.isLocal) && !_completed) {
+        if (widget.isLocal) {
+          setState(() {
+            _ready = false;
+            _error = lineError(e);
+          });
+        } else {
+          _session!.fail(_lineIndex, lineError(e));
+          unawaited(_tryLines(_position.inSeconds));
+        }
+      }
     }));
-    // 播放状态里 media_kit 会在播放开始时给 null error
-    _player.stream.error.listen((_) {});
   }
 
   Future<void> _load() async {
@@ -178,11 +215,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       _error = null;
       _ready = false;
       _needsLogin = false;
+      _lines = const [];
+      _session = null;
     });
 
     try {
       if (widget.isLocal) {
-        await _startPlayback(widget.localPath!, resume: 0);
+        _errorTitle = '本地文件播放失败';
+        await _player.open(Media(widget.localPath!));
+        if (!mounted || _error != null) return;
+        _scheduleHide();
         setState(() {
           _ready = true;
           _errorTitle = '本地文件播放失败';
@@ -225,6 +267,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       );
       if (!mounted) return;
 
+      String? preferred;
+      try {
+        preferred = await ref.read(settingsDaoProvider).get(_lineKey);
+      } catch (_) {
+        _log.debug('play', '无法读取线路偏好，按默认顺序播放');
+      }
+      if (!mounted) return;
       setState(() {
         _detail = detail;
         _episode = target;
@@ -233,14 +282,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
         _sectionId = sectionId;
       });
 
-      await _startPlayback(lines.first.url, resume: resume);
-      if (mounted) setState(() => _ready = true);
-      _startSaveTimer();
+      _session = LineSession(lines, preferred: preferred);
+      await _tryLines(_retryPosition > 0 ? _retryPosition : resume);
     } catch (e) {
       if (!mounted) return;
-      final message = '$e';
+      final message = widget.isLocal ? lineError(e) : '$e';
       setState(() {
-        if (message.contains('登录')) {
+        if (widget.isLocal) {
+          _errorTitle = '本地文件播放失败';
+          _error = message;
+        } else if (message.contains('登录')) {
           _needsLogin = true;
           _errorTitle = '需要登录次元城';
           _error = message;
@@ -252,39 +303,85 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     }
   }
 
-  Future<void> _startPlayback(String url, {required int resume}) async {
-    _log.debug('play', 'open resume=$resume url=${url.split('?').first}');
-    await _player.open(Media(url), play: true);
-    if (resume > 0) {
-      // 媒体刚 open 时 seek 会被忽略，等 duration 出来再跳
-      final ready = await _waitForDuration(const Duration(seconds: 10));
-      _log.debug('play', 'duration ready=$ready current=$_duration');
-      if (ready && mounted) {
-        await _player.seek(Duration(seconds: resume));
-        if (mounted) setState(() => _position = Duration(seconds: resume));
-      }
+  Future<void> _rememberLine(String name) async {
+    try {
+      await ref.read(settingsDaoProvider).set(_lineKey, name);
+    } catch (_) {
+      _log.debug('play', '本次线路偏好未保存');
     }
-    _scheduleHide();
-    _save();
   }
 
-  /// 等播放器拿到时长（说明已解码出媒体），最多等 [timeout]。
-  Future<bool> _waitForDuration(Duration timeout) async {
-    if (_duration > Duration.zero) return true;
-    final completer = Completer<bool>();
-    late final StreamSubscription<Duration> sub;
-    sub = _player.stream.duration.listen((value) {
-      if (value > Duration.zero && !completer.isCompleted) {
-        completer.complete(true);
+  Future<void> _tryLines(int resume) async {
+    if (_connecting || !mounted) return;
+    final session = _session!;
+    _retryPosition = resume;
+    _saveTimer?.cancel();
+    _save();
+    _hideTimer?.cancel();
+    final rate = _holdingFastForward ? _speedBeforeHold : _speed;
+    final volume = _volume;
+    _holdingFastForward = false;
+    _connecting = true;
+    _ready = false;
+    _completed = false;
+    _error = null;
+    _controlsVisible = true;
+    while (mounted) {
+      final index = session.next();
+      if (index == null) {
+        _player.stop().catchError((_) {});
+        setState(() {
+          _connecting = false;
+          _errorTitle = '所有线路均播放失败';
+          _error = session.report;
+        });
+        return;
       }
-    });
-    final timer = Timer(timeout, () {
-      if (!completer.isCompleted) completer.complete(false);
-    });
-    final result = await completer.future;
-    timer.cancel();
-    await sub.cancel();
-    return result;
+      // 首帧通知仅触发一次。换线时隔离旧控制器的所有事件，防止迟到的画面或错误串线。
+      if (_usedPlayer) {
+        _releasePlayer();
+        _createPlayer();
+      }
+      _usedPlayer = true;
+      setState(() {
+        _lineIndex = index;
+        _position = _duration = Duration.zero;
+        _playing = false;
+        _buffering = true;
+      });
+      final player = _player;
+      final controller = _controller;
+      final probe = _probe = FrameProbe();
+      final failure = await probe.run(() async {
+        await player.setVolume(volume);
+        if (!mounted || _probe != probe) return;
+        await player.setRate(rate);
+        if (!mounted || _probe != probe) return;
+        await player.open(Media(_lines[index].url));
+        await controller.waitUntilFirstFrameRendered;
+        if (resume > 0 && mounted && _probe == probe) {
+          await player.seek(Duration(seconds: resume));
+        }
+      });
+      if (!mounted || _probe != probe) return;
+      _probe = null;
+      if (failure != null) {
+        _log.debug('play', '线路 ${index+1} 失败：$failure');
+        session.fail(index, failure);
+        continue;
+      }
+      setState(() {
+        _ready = true;
+        _connecting = false;
+        if (resume > 0) _position = Duration(seconds: resume);
+      });
+      _log.debug('play', '线路 ${index+1} 已出画面，续播 $resume 秒');
+      final name = session.safeName(_lines[index]);
+      if (name != null) unawaited(_rememberLine(name));
+      _scheduleHide();
+      _startSaveTimer();
+      return;
+    }
   }
 
   void _startSaveTimer() {
@@ -295,7 +392,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   void _save() {
     final detail = _detail;
     final ep = _episode;
-    if (detail == null || ep == null) return;
+    if (!_ready || detail == null || ep == null) return;
     if (_position.inSeconds <= 0) return;
     _saveProgress(
       summary: detail.summary,
@@ -317,13 +414,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       windowManager.setFullScreen(false).catchError((_) {});
     }
     windowManager.removeListener(this);
-    for (final sub in _subs) {
-      sub.cancel();
-    }
-    // 先停播、再释放控制器、最后 dispose 播放器。
-    // 顺序不对时 mpv 可能继续在后台出声（"退出页面还在播"的根因）。
-    _player.stop().catchError((_) {});
-    _player.dispose();
+    _probe?.cancel();
+    _probe = null;
+    _releasePlayer();
     super.dispose();
   }
 
@@ -331,7 +424,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    if (!_playing) return;
+    if (!_playing || !_ready) return;
     _hideTimer = Timer(const Duration(milliseconds: 2600), () {
       if (mounted) setState(() => _controlsVisible = false);
     });
@@ -353,7 +446,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
 
   /// 按住右键 → 2 倍速；松开还原（常见的"按住快进"手势）。
   Future<void> _holdFastForward() async {
-    if (_holdingFastForward) return;
+    if (!_ready || _holdingFastForward) return;
     _holdingFastForward = true;
     _speedBeforeHold = _speed;
     _log.debug('play', 'hold-right: 2.0x（原 $_speed）');
@@ -371,6 +464,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   }
 
   void _togglePlay() {
+    if (!_ready) return;
     _player.playOrPause();
     _showControls();
   }
@@ -382,6 +476,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   }
 
   Future<void> _seek(Duration position) async {
+    if (!_ready) return;
     final max = _duration;
     var target = position;
     if (target < Duration.zero) target = Duration.zero;
@@ -407,10 +502,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   }
 
   Future<void> _playLine(int index) async {
-    if (index < 0 || index >= _lines.length) return;
-    setState(() => _lineIndex = index);
-    final resume = _position.inSeconds;
-    await _startPlayback(_lines[index].url, resume: resume);
+    if (_connecting || index < 0 || index >= _lines.length) return;
+    final resume = _ready ? _position.inSeconds : _retryPosition;
+    _session = LineSession(_lines, selected: index);
+    await _tryLines(resume);
   }
 
   bool get _hasPrev {
@@ -479,12 +574,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (_ready)
+                  if (_ready || _connecting)
                     _video
                   else
                     const ColoredBox(color: Colors.black),
                   if (_ready && _episode != null)
                     _buildDanmakuLayer(),
+                  if (_connecting)
+                    Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const CircularProgressIndicator(strokeWidth: 3),
+                      const SizedBox(height: 16),
+                      Text('正在连接 ${_session!.label(_lineIndex)}',
+                          style: const TextStyle(color: Colors.white)),
+                    ])),
                   if (_buffering && _ready)
                     const Center(
                       child: SizedBox(
@@ -538,6 +640,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
                       right: 0,
                       bottom: 0,
                       child: DanmakuPanel(
+                        internalId: widget.internalId,
                         onClose: () => setState(() => _showDanmakuPanel = false),
                       ),
                     ),
@@ -590,13 +693,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       sectionId: _sectionId,
       episode: _episode?.index ?? 1,
       summary: _detail!.summary,
+      line: _lines[_lineIndex],
     );
     final bundle = ref.watch(danmakuBundleProvider(request));
     final items = bundle.asData?.value.items ?? const [];
+    final offset = ref.watch(danmakuOffsetProvider(request.internalId)).valueOrNull ?? 0;
     return DanmakuOverlay(
-      key: ValueKey(request),
+      key: ValueKey((request,offset)),
       items: items,
-      position: _position,
+      position: _position - Duration(milliseconds: offset),
       playing: _playing,
       playbackRate: settings.followSpeed ? _speed : 1.0,
       opacity: settings.opacity,
@@ -1017,11 +1122,11 @@ class _ErrorPanel extends StatelessWidget {
               Text(title,
                   style: const TextStyle(color: Colors.white, fontSize: 18)),
               const SizedBox(height: 8),
-              Text(
+              Flexible(child: SingleChildScrollView(child: Text(
                 message,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white60, fontSize: 13),
-              ),
+              ))),
               const SizedBox(height: 20),
               Wrap(
                 spacing: 12,
