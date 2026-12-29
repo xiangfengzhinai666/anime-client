@@ -175,6 +175,26 @@ class FavoritesDao {
     return query.getSingleOrNull();
   }
 
+  /// 修改或移除已关联的追番记录，解除关联时仍保留原始条目。
+  Future<void> editGroup(Set<String> ids, FavoriteCategory? category) =>
+      _db.transaction(() async {
+        for (final key in ids) {
+          final parts = key.split(':');
+          final id = int.tryParse(parts.last);
+          if (id == null || parts.length != 2) continue;
+          if (category == null) {
+            await remove(id, source: parts.first);
+          } else {
+            final query = _db.update(_db.favoriteEntries)
+              ..where((t) => t.source.equals(parts.first) & t.bangumiId.equals(id));
+            await query.write(FavoriteEntriesCompanion(
+              category: Value(category.key),
+              updatedAt: Value(DateTime.now()),
+            ));
+          }
+        }
+      });
+
   Stream<List<FavoriteEntry>> watchAll() {
     final query = _db.select(_db.favoriteEntries)
       ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]);
@@ -220,6 +240,12 @@ class SettingsDao {
           SettingEntriesCompanion.insert(key: key, value: value),
         );
   }
+
+  /// 在同一事务里读改写，防止两个窗口操作覆盖不同的匹配记录。
+  Future<void> update(String key, String Function(String?) change) =>
+      _db.transaction(() async {
+        await set(key, change(await get(key)));
+      });
 
   Future<int> remove(String key) {
     final stmt =

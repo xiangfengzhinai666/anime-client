@@ -1,10 +1,8 @@
 import '../../../core/logging/app_logger.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/daos.dart';
-import '../../catalog/data/bili_catalog.dart';
 import '../../catalog/data/catalog_models.dart';
 import '../../catalog/data/cycani_catalog.dart';
-import '../../catalog/data/source_match.dart';
 import 'danmaku_models.dart';
 
 /// 弹幕数据层：按需从多个源拉取并合并。
@@ -18,18 +16,15 @@ import 'danmaku_models.dart';
 class DanmakuRepository {
   DanmakuRepository({
     required ApiClient client,
-    required BiliCatalog bili,
     required CatalogCacheDao cache,
     required AppLogger logger,
   })  : _client = client,
-        _bili = bili,
         _cache = cache,
         _logger = logger;
 
 
 
   final ApiClient _client;
-  final BiliCatalog _bili;
   final CatalogCacheDao _cache;
   final AppLogger _logger;
 
@@ -37,9 +32,9 @@ class DanmakuRepository {
 
   /// 拉取一集的多源弹幕。
   ///
-  /// [internalId] 形如 `cycani:3862`，[sectionId] 是次元城的分集 id。
+  /// B 站 CID 与详情卡片共享映射，服务端弹幕使用源站分集 ID。
   Future<DanmakuBundle> load({
-    required String internalId,
+    required Future<int?> biliCid,
     required String sectionId,
     required int episodeIndex,
     required AnimeSummary summary,
@@ -63,7 +58,7 @@ class DanmakuRepository {
       try {
         final items = await _loadOne(
           source: source,
-          internalId: internalId,
+          biliCid: biliCid,
           sectionId: sectionId,
           episodeIndex: episodeIndex,
           summary: summary,
@@ -88,7 +83,7 @@ class DanmakuRepository {
 
   Future<List<DanmakuItem>> _loadOne({
     required DanmakuSource source,
-    required String internalId,
+    required Future<int?> biliCid,
     required String sectionId,
     required int episodeIndex,
     required AnimeSummary summary,
@@ -99,10 +94,11 @@ class DanmakuRepository {
       case DanmakuSource.server:
         return _loadCycani(sectionId);
       case DanmakuSource.bilibili:
-        return _loadBilibili(summary, episodeIndex, DanmakuSource.bilibili);
+        final cid = await biliCid;
+        if (cid == null || cid <= 0) return const [];
+        return _loadBilibili(cid);
       case DanmakuSource.bilibiliHkTw:
-        // 港澳台季 id 还拿不到，先复用主站 cid；没有就当作无数据
-        return _loadBilibili(summary, episodeIndex, DanmakuSource.bilibiliHkTw);
+        return const [];
       case DanmakuSource.dandanplay:
         return _loadDandanplay(
             summary.title, episodeIndex, appId, appSecret);
@@ -149,14 +145,8 @@ class DanmakuRepository {
 
   // ---------------------------------------------------------------- B 站
 
-  Future<List<DanmakuItem>> _loadBilibili(
-    AnimeSummary summary,
-    int episodeIndex,
-    DanmakuSource source,
-  ) async {
-    final cid = await _resolveBilibiliCid(summary, episodeIndex);
-    if (cid == null) return const [];
-
+  Future<List<DanmakuItem>> _loadBilibili(int cid) async {
+    const source = DanmakuSource.bilibili;
     final cacheKey = 'danmaku:bili:$cid';
     final cached = await _cache.get(cacheKey, ttl: _ttl);
     if (cached != null) {
@@ -174,79 +164,6 @@ class DanmakuRepository {
       await _cache.put(cacheKey, {'items': DanmakuItem.encodeList(items)});
     }
     return items;
-  }
-
-  /// 标题 → B 站番剧 → 第 N 集的 cid（带缓存）。
-  Future<int?> _resolveBilibiliCid(
-    AnimeSummary summary,
-    int episodeIndex,
-  ) async {
-    final title = summary.title;
-    final mappingKey = 'danmaku:bili-map:v2:${summary.id}:${summary.year}:$title';
-    final cached = await _cache.get(mappingKey, ttl: const Duration(days: 7));
-    String? seasonId = cached?['season_id'] as String?;
-
-    if (seasonId == null || seasonId.isEmpty) {
-      try {
-        // 标题带「第三季」这类后缀时，B 站搜索往往直接 0 结果，
-        // 所以复用换源那套：生成变体、多查几次、再打分挑最像的。
-        final found = <AnimeSummary>[];
-        for (final query in titleQueryVariants(title).take(6)) {
-          try {
-            final page = await _bili.search(query, pageSize: 10);
-            found.addAll(page.items);
-          } catch (_) {}
-          if (found.isNotEmpty) {
-            final best = pickReliableCandidate(summary, found);
-            if (best != null && matchScore(summary, best) >= 6) break;
-          }
-        }
-        // 按分数排序，逐个试：标题最像的可能是预告/特番（分集为 0）
-        final ranked = rankedMatches(summary, found);
-        if (ranked.isEmpty) {
-          _logger.debug('danmaku', 'B 站没有匹配到「$title」');
-          return null;
-        }
-
-        for (final candidate in ranked.take(4)) {
-          final cid = await _tryBilibiliSeason(candidate.sourceId, episodeIndex);
-          if (cid != null) {
-            seasonId = candidate.sourceId;
-            _logger.debug(
-              'danmaku',
-              'B 站匹配「$title」→「${candidate.title}」(season=$seasonId, cid=$cid)',
-            );
-            await _cache.put(mappingKey, {'season_id': seasonId});
-            return cid;
-          }
-        }
-        _logger.debug('danmaku', 'B 站候选都没有可用分集（$title）');
-        return null;
-      } catch (e) {
-        _logger.warn('danmaku', 'B 站番剧匹配失败（$title）：$e');
-        return null;
-      }
-    }
-
-    return _tryBilibiliSeason(seasonId, episodeIndex);
-  }
-
-  /// 取某个 season 第 N 集的 cid；分集为空/无 cid 时返回 null。
-  Future<int?> _tryBilibiliSeason(String seasonId, int episodeIndex) async {
-    try {
-      final detail = await _bili.detail(seasonId);
-      if (detail.episodes.isEmpty) return null;
-      final target = episodeByIndex(detail.episodes, episodeIndex);
-      if (target == null || target.cid == 0) return null;
-      _logger.debug(
-        'danmaku',
-        'season=$seasonId 分集 ${detail.episodes.length} 个，第 $episodeIndex 集 cid=${target.cid}',
-      );
-      return target.cid;
-    } catch (e) {
-      _logger.debug('danmaku', 'season=$seasonId 取分集失败：$e');
-      return null;
-    }
   }
 
   // ---------------------------------------------------------------- 弹弹play

@@ -9,77 +9,60 @@ import '../../app/widgets/empty_state.dart';
 import '../../app/widgets/section_header.dart';
 import 'catalog_providers.dart';
 import 'data/catalog_models.dart';
-import 'data/source_match.dart';
+import '../play/play_providers.dart';
+import 'widgets/show_link_card.dart';
 import 'widgets/cover_image.dart';
 import 'widgets/episode_card_grid.dart';
 
-/// 番剧详情页（全屏二级页，路由 `/bangumi/:id`）。
-///
-/// 数据策略：主数据来自 B 站/AniList（带 6 小时缓存），
-/// 角色表由 AniList 异步补充（失败不影响主内容）。
-/// 播放任意源：次元城条目直接播；其它源自动找同名可播放条目再播。
-///
-/// 这就是"多源"的最小形态：用户只管点「从第 1 集开始」，由应用去找谁能播。
+/// 播放地址使用真实播放条目的 ID，因此从详情、历史和首页进入共享进度。
 Future<void> _playResolved(
   BuildContext context,
   WidgetRef ref,
   AnimeDetail detail,
   int episode,
 ) async {
-  final summary = detail.summary;
-  if (summary.source == CatalogSource.cycani) {
-    context.push('/watch/${Uri.encodeComponent(summary.id)}/$episode');
-    return;
-  }
-
+  final registry = ref.read(playbackSourcesProvider);
+  final repo = ref.read(catalogRepositoryProvider);
+  final store = ref.read(showLinkStoreProvider);
   final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(
-    const SnackBar(
-      content: Text('正在寻找可播放的源…'),
-      duration: Duration(seconds: 2),
-    ),
-  );
-
-  String? targetId;
-  // 中文名 + 日文原名，各自展开成多个查询变体（去标点/去季标/截短…）
-  final queries = <String>{
-    ...titleQueryVariants(summary.title),
-    ...titleQueryVariants(summary.subtitle),
-  };
-
-  final found = <AnimeSummary>[];
-  for (final query in queries) {
-    if (!context.mounted) return;
-    try {
-      final page =
-          await ref.read(cycaniCatalogProvider).search(query, pageSize: 8);
-      found.addAll(page.items);
-    } catch (_) {
-      // 换下一个查询词继续
-    }
-    // 已经收集到一些结果就先打分；分数足够高就不必再放宽
-    if (found.length >= 3) {
-      final best = pickReliableCandidate(summary, found);
-      if (best != null && matchScore(summary, best) >= 8) {
-        targetId = best.id;
-        break;
-      }
-    }
-  }
-
-  if (targetId == null) {
-    final best = pickReliableCandidate(summary, found);
-    if (best != null) targetId = best.id;
-  }
-
-  if (!context.mounted) return;
-  if (targetId == null) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('没有找到可靠匹配，请核对番名和季号后再试')),
-    );
+  final direct = registry.forSource(detail.summary.source) != null;
+  if (direct) {
+    context.push('/watch/${Uri.encodeComponent(detail.summary.id)}/$episode');
     return;
   }
-  context.push('/watch/${Uri.encodeComponent(targetId)}/$episode');
+  final route = ModalRoute.of(context);
+  final notice = messenger.showSnackBar(
+    const SnackBar(content:Text('正在匹配播放源…'),duration: Duration(seconds: 2)),
+  );
+  try {
+    final links = await store.read();
+    if (!context.mounted || route?.isCurrent == false) return;
+    final address = await registry.resolve(
+      detail:detail,episode:episode,links:links,lookup:(id)=>repo.detail(id),
+    );
+    if (!context.mounted || route?.isCurrent == false) return;
+    if (links.fromCatalog(detail.summary.id)?.destination != (await store.read()).fromCatalog(detail.summary.id)?.destination) return;
+    if (!context.mounted || route?.isCurrent == false) return;
+    notice.close();
+    if (address != null) {
+      context.push('/watch/${Uri.encodeComponent(address.id)}/${address.episode}');
+      return;
+    }
+    final manual = links.fromCatalog(detail.summary.id);
+    messenger.showSnackBar(SnackBar(
+      content: Text(manual==null ? '没有找到可靠的播放源，请手动匹配' : '已选条目没有对应集数，请检查分集匹配'),
+      action: registry.adapters.isEmpty ? null : SnackBarAction(
+        label: '手动匹配',
+        onPressed: () {
+          if (context.mounted) editShowLink(context, detail, registry.adapters.first.source);
+        },
+      ),
+    ));
+  } catch (_) {
+    if (!context.mounted) return;
+    notice.close();
+    messenger.showSnackBar(const SnackBar(content: Text('读取匹配失败，请检查网络或更改匹配')));
+  }
 }
 
 class AnimeDetailPage extends ConsumerWidget {
@@ -150,6 +133,11 @@ class _DetailBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final summary = detail.summary;
+    final registry = ref.watch(playbackSourcesProvider);
+    final direct = registry.forSource(summary.source) != null;
+    final targets = direct
+        ? [CatalogSource.bili, if (ref.watch(currentLinksProvider).fromPlay(summary.id, CatalogSource.anilist) != null) CatalogSource.anilist]
+        : registry.adapters.map((a) => a.source).toList();
 
     return SingleChildScrollView(
       padding: AppSpacing.page,
@@ -161,12 +149,16 @@ class _DetailBody extends ConsumerWidget {
             children: [
               _Header(
                 detail: detail,
-                playable: detail.summary.source == CatalogSource.cycani,
                 favoriteButton: _FavoriteButton(detail: detail),
                 onPlay: (index) =>
                     _playResolved(context, ref, detail, index),
               ),
               const SizedBox(height: AppSpacing.xl),
+              if (detail.episodes.isNotEmpty)
+                for (final target in targets) ...[
+                  ShowLinkCard(detail: detail, target: target),
+                  const SizedBox(height: AppSpacing.lg),
+                ],
               if (detail.synopsis.isNotEmpty) ...[
                 const SectionHeader(title: '简介'),
                 Text(detail.synopsis, style: theme.textTheme.bodyLarge),
@@ -203,13 +195,13 @@ class _DetailBody extends ConsumerWidget {
                   episodes: detail.episodes,
                   meta: ref
                           .watch(episodeMetaProvider(internalId))
-                          .valueOrNull ??
+                          .asData?.value ??
                       const {},
                   fallbackCover: detail.summary.cover,
                   // 只有"当前源缺播放地址、且没有别的路"才标注；能播/可自动找源不标
                   badgeFor: (ep) {
                     if (ep.sectionId.isNotEmpty) return null;
-                    if (detail.summary.source == CatalogSource.cycani) {
+                    if (direct) {
                       return '缺地址';
                     }
                     return null;
@@ -217,14 +209,6 @@ class _DetailBody extends ConsumerWidget {
                   onPlay: (index) =>
                       _playResolved(context, ref, detail, index),
                 ),
-                if (detail.summary.source != CatalogSource.cycani)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.sm),
-                    child: Text(
-                      '这条来自 ${detail.summary.source.label}：点播放会自动寻找可播放的源。',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
               const SizedBox(height: AppSpacing.xl),
               _EnrichmentSection(internalId: internalId),
             ],
@@ -239,13 +223,11 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.detail,
     required this.onPlay,
-    required this.playable,
     required this.favoriteButton,
   });
 
   final AnimeDetail detail;
   final void Function(int episode)? onPlay;
-  final bool playable;
   final Widget favoriteButton;
 
   @override
@@ -308,7 +290,8 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
-              Row(
+              Wrap(
+                spacing:AppSpacing.md,runSpacing:AppSpacing.sm,
                 children: [
                   FilledButton.icon(
                     onPressed: detail.episodes.isEmpty
@@ -316,10 +299,9 @@ class _Header extends StatelessWidget {
                         : () => onPlay?.call(detail.episodes.first.index),
                     icon: const Icon(Icons.play_arrow_rounded),
                     label: Text(
-                      detail.episodes.isEmpty ? '暂无剧集' : '从第 1 集开始',
+                      detail.episodes.isEmpty ? '暂无剧集' : '从第 ${detail.episodes.first.index} 集开始',
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.md),
                   favoriteButton,
                 ],
               ),
@@ -478,8 +460,11 @@ class _FavoriteButton extends ConsumerWidget {
 
     Future<void> setCategory(String value) async {
       final dao = ref.read(favoritesDaoProvider);
-      if (value == '__remove__') {
-        await dao.remove(id, source: source);
+      if (status != null || value == '__remove__') {
+        await dao.editGroup(
+          ref.read(currentLinksProvider).members(detail.summary.id),
+          value == '__remove__' ? null : FavoriteCategory.fromKey(value),
+        );
       } else {
         await dao.upsert(
           bangumiId: id,

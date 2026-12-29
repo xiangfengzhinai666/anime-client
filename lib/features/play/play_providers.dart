@@ -8,6 +8,8 @@ import '../catalog/data/catalog_models.dart';
 import 'data/cycani_auth.dart';
 import 'data/play_models.dart';
 import 'data/play_repository.dart';
+import 'data/play_sources.dart';
+import '../danmaku/data/danmaku_models.dart';
 
 /// 登录态仓库（Windows 凭据管理器），测试里可覆盖。
 final tokenVaultProvider = Provider<TokenVault>((ref) => const TokenVault());
@@ -55,10 +57,29 @@ final playRepositoryProvider = Provider<PlayRepository>((ref) {
   );
 });
 
-/// 某集的全部线路。
+final playbackSourcesProvider = Provider<PlaybackSources>((ref) {
+  final catalog = ref.watch(catalogAdaptersProvider);
+  final repo = ref.watch(playRepositoryProvider);
+  return PlaybackSources([
+    PlaySourceAdapter(
+      catalog: catalog.firstWhere((a) => a.source == CatalogSource.cycani),
+      canPlay: (ep) => ep.sectionId.isNotEmpty,
+      lines: (ep) => repo.linesForSection(ep.sectionId),
+      danmaku: const {DanmakuSource.server, DanmakuSource.bilibili},
+    ),
+  ]);
+});
+
+typedef LineRequest = ({CatalogSource source, AnimeEpisode episode});
 final playLinesProvider =
-    FutureProvider.family<List<PlayLine>, String>((ref, sectionId) {
-  return ref.watch(playRepositoryProvider).linesForSection(sectionId);
+    FutureProvider.autoDispose.family<List<PlayLine>, LineRequest>((ref, request) async {
+  final adapter = ref.watch(playbackSourcesProvider).forSource(request.source);
+  if (adapter == null || !adapter.canPlay(request.episode)) {
+    throw StateError('当前播放源未提供这一集');
+  }
+  final lines = await adapter.lines(request.episode);
+  if (lines.isEmpty) throw StateError('未找到可用线路');
+  return lines;
 });
 
 /// 每次打开都查询当前集，避免复用上次打开时缓存的进度。
@@ -118,9 +139,6 @@ String sessionLabel(CycaniSession? session) {
   final nick = session.nickname.trim();
   return nick.isEmpty ? session.username : nick;
 }
-
-/// 便于测试与调试：当前源。
-const CatalogSource playSource = CatalogSource.cycani;
 
 /// 播放偏好：自动连播下一集（默认开）。
 ///

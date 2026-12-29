@@ -204,17 +204,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       }
 
       final sectionId = target.sectionId;
-      if (sectionId.isEmpty) {
+      final source = detail.summary.source;
+      final adapter = ref.read(playbackSourcesProvider).forSource(source);
+      if (adapter == null || !adapter.canPlay(target)) {
         setState(() {
-          _errorTitle = '这条只有元数据，不能播放';
-          _error = 'B 站 / AniList 条目只提供信息；请到详情页点「在次元城找这部」，'
-              '或用「设置 → 打开本地视频」播放本地文件';
+          _errorTitle = '当前分集没有可用地址';
+          _error = '请返回详情页检查播放源或手动匹配其他条目';
         });
         return;
       }
 
       // 用 refresh 而不是 read：登录前失败的结果会被缓存，登录后必须重新请求
-      final lines = await ref.refresh(playLinesProvider(sectionId).future);
+      final lines = await ref.refresh(
+        playLinesProvider((source: source, episode: target)).future,
+      );
       if (!mounted) return;
 
       final resume = await readResumePosition(
@@ -480,7 +483,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
                     _video
                   else
                     const ColoredBox(color: Colors.black),
-                  if (_ready && _sectionId.isNotEmpty && _episode != null)
+                  if (_ready && _episode != null)
                     _buildDanmakuLayer(),
                   if (_buffering && _ready)
                     const Center(
@@ -589,7 +592,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       summary: _detail!.summary,
     );
     final bundle = ref.watch(danmakuBundleProvider(request));
-    final items = bundle.valueOrNull?.items ?? const [];
+    final items = bundle.asData?.value.items ?? const [];
     return DanmakuOverlay(
       key: ValueKey(request),
       items: items,

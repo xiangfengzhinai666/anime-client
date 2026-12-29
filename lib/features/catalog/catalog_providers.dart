@@ -14,6 +14,8 @@ import 'data/bili_wbi.dart';
 import 'data/catalog_merge.dart';
 import 'data/catalog_models.dart';
 import 'data/catalog_repository.dart';
+import 'data/catalog_sources.dart';
+import 'data/show_links.dart';
 import 'data/cycani_catalog.dart';
 
 /// 网络与元数据层的依赖装配。
@@ -48,8 +50,17 @@ final catalogCacheDaoProvider = Provider<CatalogCacheDao>((ref) {
   return CatalogCacheDao(ref.watch(appDatabaseProvider));
 });
 
+final catalogAdaptersProvider = Provider<List<CatalogSourceAdapter>>((ref) {
+  return defaultCatalogAdapters(
+    bili: ref.watch(biliCatalogProvider),
+    anilist: ref.watch(anilistCatalogProvider),
+    cycani: ref.watch(cycaniCatalogProvider),
+  );
+});
+
 final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
   return CatalogRepositoryImpl(
+    adapters: ref.watch(catalogAdaptersProvider),
     bili: ref.watch(biliCatalogProvider),
     anilist: ref.watch(anilistCatalogProvider),
     cycani: ref.watch(cycaniCatalogProvider),
@@ -67,17 +78,25 @@ final biliEpisodeMatcherProvider = Provider<BiliEpisodeMatcher>((ref) {
   );
 });
 
-/// 次元城条目的分集补全信息（封面/时长/日期），按集号索引。
+/// 卡片和弹幕共享同一个集号到 B 站分集的映射。
 final episodeMetaProvider =
-    FutureProvider.family<Map<int, AnimeEpisode>, String>((ref, internalId) async {
-  final detail = await ref.watch(animeDetailProvider(internalId).future);
-  if (detail.summary.source != CatalogSource.cycani) {
-    return const <int, AnimeEpisode>{};
+    FutureProvider.autoDispose.family<Map<int, AnimeEpisode>, String>((ref, id) async {
+  final linksFuture = ref.watch(showLinksProvider.future);
+  final detailFuture = ref.watch(animeDetailProvider(id).future);
+  final matcher = ref.watch(biliEpisodeMatcherProvider);
+  final repo = ref.watch(catalogRepositoryProvider);
+  final detail = await detailFuture;
+  if (detail.summary.source == CatalogSource.bili) return const {};
+  final links = await linksFuture;
+  final pinned = links.fromPlay(id, CatalogSource.bili);
+  if (pinned != null) {
+    final target = await repo.detail(pinned.catalog.id);
+    if (target.summary.id != pinned.catalog.id) return const {};
+    return alignEpisodes(detail.episodes, target.episodes, shift: pinned.shift);
   }
-  final episodes =
-      await ref.watch(biliEpisodeMatcherProvider).match(detail.summary);
-  if (episodes == null) return const <int, AnimeEpisode>{};
-  return {for (final ep in episodes) ep.index: ep};
+  if (detail.summary.source != CatalogSource.cycani) return const {};
+  final episodes = await matcher.match(detail.summary);
+  return alignEpisodes(detail.episodes, episodes ?? const []);
 });
 
 final diskImageCacheProvider = Provider<CoverCache>((ref) {

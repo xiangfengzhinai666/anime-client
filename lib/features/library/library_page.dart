@@ -131,18 +131,10 @@ class _FavoriteCard extends ConsumerWidget {
 
     Future<void> move(String value) async {
       final dao = ref.read(favoritesDaoProvider);
-      if (value == '__remove__') {
-        await dao.remove(item.bangumiId, source: item.source);
-      } else {
-        await dao.upsert(
-          bangumiId: item.bangumiId,
-          title: item.title,
-          cover: item.cover,
-          category: FavoriteCategory.fromKey(value),
-          totalEpisodes: item.totalEpisodes,
-          source: item.source,
-        );
-      }
+      await dao.editGroup(
+        ref.read(currentLinksProvider).members(internalId),
+        value == '__remove__' ? null : FavoriteCategory.fromKey(value),
+      );
     }
 
     return Stack(
