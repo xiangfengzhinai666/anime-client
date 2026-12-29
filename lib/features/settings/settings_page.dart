@@ -135,7 +135,7 @@ class SettingsPage extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.xl),
               Text(
-                '个人自用项目，不对外分发；界面与数据均在本机处理。',
+                '开源追番客户端，观看记录与偏好保存在本机。',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall,
               ),
@@ -377,9 +377,7 @@ class _DanmakuSettings extends ConsumerWidget {
     final unavailable = {
       DanmakuSource.bilibiliHkTw: '需港澳台季 id，暂未接入',
       DanmakuSource.tencent: '需要 vid，暂缓',
-      DanmakuSource.dandanplay: settings.dandanplayAppId.isEmpty
-          ? '需 AppId/AppSecret'
-          : null,
+      DanmakuSource.dandanplay: '接口尚未接入，仅可管理凭据',
     };
 
     return Column(
@@ -488,17 +486,16 @@ class _DanmakuSettings extends ConsumerWidget {
             if (result != null) await notifier.setBlockedWords(result);
           },
         ),
-        if (unavailable[DanmakuSource.dandanplay] != null)
-          ListTile(
-            leading: const Icon(Icons.vpn_key_outlined),
-            title: const Text('弹弹play AppId / AppSecret'),
-            subtitle: Text(
-              settings.dandanplayAppId.isEmpty ? '未配置' : '已配置',
-              style: theme.textTheme.bodySmall,
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => _editDandanplay(context, ref, settings),
+        ListTile(
+          leading: const Icon(Icons.vpn_key_outlined),
+          title: const Text('弹弹play AppId / AppSecret'),
+          subtitle: Text(
+            settings.dandanplayAppId.isEmpty ? '未配置' : '已配置',
+            style: theme.textTheme.bodySmall,
           ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => _editDandanplay(context, ref, settings),
+        ),
       ],
     );
   }
@@ -530,6 +527,9 @@ class _DanmakuSettings extends ConsumerWidget {
               const SizedBox(height: 12),
               TextField(
                 controller: secretController,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
                 decoration: const InputDecoration(
                   labelText: 'AppSecret',
                   border: OutlineInputBorder(),
@@ -537,7 +537,7 @@ class _DanmakuSettings extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
               const Text(
-                '在 dandanplay.com 开发者控制台创建应用后获得；只保存在本机。',
+                '密钥保存在 Windows 凭据管理器中。两项同时留空可清除配置。',
                 style: TextStyle(fontSize: 11, color: Colors.grey),
               ),
             ],
@@ -555,10 +555,16 @@ class _DanmakuSettings extends ConsumerWidget {
         ],
       ),
     );
-    if (saved == true) {
-      await ref
-          .read(danmakuSettingsProvider.notifier)
-          .setDandanplay(idController.text, secretController.text);
+    final id = idController.text;
+    final secret = secretController.text;
+    if (saved != true || !context.mounted) return;
+    try {
+      await ref.read(danmakuSettingsProvider.notifier).setDandanplay(id, secret);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('保存失败，请同时填写或清空两项，并检查系统凭据管理器'),
+      ));
     }
   }
 }

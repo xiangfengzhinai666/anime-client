@@ -40,7 +40,8 @@ class HistoryDao {
     String cover = '',
     String source = 'cycani',
   }) {
-    return _db.into(_db.historyEntries).insertOnConflictUpdate(
+    // 时间戳相同时以最新 rowid 判定先后，整行数据由本方法提供。
+    return _db.into(_db.historyEntries).insert(
           HistoryEntriesCompanion.insert(
             bangumiId: bangumiId,
             episode: episode,
@@ -52,8 +53,35 @@ class HistoryDao {
             durationSeconds: Value(durationSeconds),
             updatedAt: Value(DateTime.now()),
           ),
+          mode: InsertMode.insertOrReplace,
         );
   }
+
+  /// 先选出每个来源、番剧最新的一集，再限制展示的番剧数量。
+  Stream<List<HistoryEntry>> watchLatestShows({required int limit}) {
+    final table = _db.historyEntries;
+    return _db.customSelect('''
+      WITH ranked AS (
+        SELECT h.*, h.rowid AS seq, julianday(h.updated_at) AS stamp,
+          ROW_NUMBER() OVER (
+            PARTITION BY h.source, h.bangumi_id
+            ORDER BY julianday(h.updated_at) DESC, h.rowid DESC
+          ) AS rn
+        FROM history_entries AS h
+      )
+      SELECT * FROM ranked WHERE rn = 1
+      ORDER BY stamp DESC, seq DESC
+      LIMIT ?
+    ''', variables: [Variable.withInt(limit)], readsFrom: {table})
+        .map((row) => table.map(row.data)).watch();
+  }
+
+  Stream<int> watchShowCount() => _db.customSelect('''
+    SELECT COUNT(*) AS n FROM (
+      SELECT 1 FROM history_entries GROUP BY source, bangumi_id
+    )
+  ''', readsFrom: {_db.historyEntries})
+      .map((row) => row.read<int>('n')).watchSingle();
 
   /// 最近观看，按更新时间倒序。
   Stream<List<HistoryEntry>> watchRecent({int limit = 30}) {

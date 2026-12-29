@@ -23,7 +23,7 @@ class BiliEpisodeMatcher {
 
   /// 返回匹配到的 B 站分集；匹配不到返回 null。
   Future<List<AnimeEpisode>?> match(AnimeSummary summary) async {
-    final cacheKey = 'bili-episodes:${summary.title}';
+    final cacheKey = 'bili-episodes:v2:${summary.id}:${summary.year}:${summary.title}';
     final cached = await _cache.get(cacheKey, ttl: _ttl);
     if (cached != null) {
       final raw = cached['episodes'];
@@ -45,7 +45,7 @@ class BiliEpisodeMatcher {
         _logger.debug('matcher', 'B 站搜索失败（$query）：$e');
       }
       if (found.isNotEmpty) {
-        final best = pickBestCandidate(summary, found);
+        final best = pickReliableCandidate(summary, found);
         if (best != null && matchScore(summary, best) >= 6) break;
       }
     }
@@ -55,17 +55,9 @@ class BiliEpisodeMatcher {
       return null;
     }
 
-    final ranked = found.toList()
-      ..sort((a, b) => matchScore(summary, b).compareTo(matchScore(summary, a)));
+    final ranked = rankedMatches(summary, found);
 
     for (final candidate in ranked.take(4)) {
-      if (!isReliableMatch(summary, candidate)) {
-        _logger.debug(
-          'matcher',
-          '跳过不可信匹配「${candidate.title}」(year=${candidate.year})',
-        );
-        continue;
-      }
       try {
         final detail = await _bili.detail(candidate.sourceId);
         if (detail.episodes.isEmpty) continue;

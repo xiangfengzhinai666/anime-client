@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers/app_providers.dart';
 import '../../core/security/token_vault.dart';
+import '../../core/storage/daos.dart';
 import '../catalog/catalog_providers.dart';
 import '../catalog/data/catalog_models.dart';
 import 'data/cycani_auth.dart';
@@ -60,21 +61,15 @@ final playLinesProvider =
   return ref.watch(playRepositoryProvider).linesForSection(sectionId);
 });
 
-/// 某番剧的续播位置（只取同集进度）。
-final resumePositionProvider =
-    FutureProvider.family<int, ({String internalId, int episode})>(
-        (ref, args) async {
-  final dao = ref.watch(historyDaoProvider);
-  final recent = await dao.recent(limit: 50);
-  final bangumiId = int.tryParse(args.internalId.split(':').last);
-  if (bangumiId == null) return 0;
-  for (final item in recent) {
-    if (item.bangumiId == bangumiId && item.episode == args.episode) {
-      return item.positionSeconds;
-    }
-  }
-  return 0;
-});
+/// 每次打开都查询当前集，避免复用上次打开时缓存的进度。
+Future<int> readResumePosition(HistoryDao dao, String internalId, int episode) async {
+  final parts = internalId.split(':');
+  if (parts.length != 2 || parts.first.isEmpty) return 0;
+  final id = int.tryParse(parts.last);
+  if (id == null) return 0;
+  final entry = await dao.find(id, episode, source: parts.first);
+  return entry?.positionSeconds ?? 0;
+}
 
 /// 保存进度。
 final saveProgressProvider = Provider<void Function({

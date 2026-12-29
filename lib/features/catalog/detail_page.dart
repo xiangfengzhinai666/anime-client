@@ -49,6 +49,7 @@ Future<void> _playResolved(
 
   final found = <AnimeSummary>[];
   for (final query in queries) {
+    if (!context.mounted) return;
     try {
       final page =
           await ref.read(cycaniCatalogProvider).search(query, pageSize: 8);
@@ -58,7 +59,7 @@ Future<void> _playResolved(
     }
     // 已经收集到一些结果就先打分；分数足够高就不必再放宽
     if (found.length >= 3) {
-      final best = pickBestCandidate(summary, found);
+      final best = pickReliableCandidate(summary, found);
       if (best != null && matchScore(summary, best) >= 8) {
         targetId = best.id;
         break;
@@ -67,14 +68,14 @@ Future<void> _playResolved(
   }
 
   if (targetId == null) {
-    final best = pickBestCandidate(summary, found);
+    final best = pickReliableCandidate(summary, found);
     if (best != null) targetId = best.id;
   }
 
   if (!context.mounted) return;
   if (targetId == null) {
     messenger.showSnackBar(
-      const SnackBar(content: Text('没有找到可播放的源（次元城可能没有这部）')),
+      const SnackBar(content: Text('没有找到可靠匹配，请核对番名和季号后再试')),
     );
     return;
   }

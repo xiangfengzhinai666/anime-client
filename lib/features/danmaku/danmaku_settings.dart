@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_providers.dart';
+import '../play/play_providers.dart' show tokenVaultProvider;
 import 'data/danmaku_models.dart';
 
 /// 弹幕设置（持久化在 settings 表）。
@@ -122,7 +123,6 @@ class DanmakuSettings {
         'outlineWidth': outlineWidth,
         'blockedWords': blockedWords,
         'dandanplayAppId': dandanplayAppId,
-        'dandanplayAppSecret': dandanplayAppSecret,
       };
 
   static DanmakuSettings fromJson(String raw) {
@@ -179,28 +179,52 @@ const String _settingsKey = 'danmaku.settings';
 
 class DanmakuSettingsNotifier extends StateNotifier<DanmakuSettings> {
   DanmakuSettingsNotifier(this._ref) : super(const DanmakuSettings()) {
-    _load();
+    ready = _load();
   }
 
   final Ref _ref;
 
+  static const _secretKey = 'dandanplay.secret';
+  late final Future<void> ready;
+  bool _migrationFailed = false;
+
   Future<void> _load() async {
+    final dao = _ref.read(settingsDaoProvider);
+    final vault = _ref.read(tokenVaultProvider);
+    final log = _ref.read(appLoggerProvider);
     try {
-      final raw = await _ref.read(settingsDaoProvider).get(_settingsKey);
-      if (raw != null && raw.isNotEmpty && mounted) {
-        state = DanmakuSettings.fromJson(raw);
+      final raw = await dao.get(_settingsKey);
+      if (raw == null || raw.isEmpty || !mounted) return;
+      final loaded = DanmakuSettings.fromJson(raw);
+      state = loaded;
+      if (loaded.dandanplayAppSecret.isNotEmpty) {
+        // 先确认凭据保存成功，再清理旧设置中的明文。失败时保留原数据。
+        await vault.write(_secretKey, loaded.dandanplayAppSecret);
+        final legacy = jsonDecode(raw) as Map<String, dynamic>;
+        legacy.remove('dandanplayAppSecret');
+        await dao.set(_settingsKey, jsonEncode(legacy));
+      } else if (loaded.dandanplayAppId.isNotEmpty) {
+        final secret = await vault.read(_secretKey);
+        if (mounted) state = state.copyWith(dandanplayAppSecret: secret ?? '');
       }
-    } catch (e) {
-      _ref.read(appLoggerProvider).warn('danmaku', '读取弹幕设置失败：$e');
+    } catch (_) {
+      _migrationFailed = true;
+      log.warn('danmaku', '弹幕配置读取或凭据迁移失败，已保留原设置');
     }
   }
 
   Future<void> _persist(DanmakuSettings next) async {
-    state = next;
+    if (!mounted) return;
+    state = next.copyWith(
+      dandanplayAppId: state.dandanplayAppId,
+      dandanplayAppSecret: state.dandanplayAppSecret,
+    );
+    await ready;
+    if (!mounted || _migrationFailed) return;
     try {
-      await _ref.read(settingsDaoProvider).set(_settingsKey, jsonEncode(next.toJson()));
-    } catch (e) {
-      _ref.read(appLoggerProvider).warn('danmaku', '保存弹幕设置失败：$e');
+      await _ref.read(settingsDaoProvider).set(_settingsKey, jsonEncode(state.toJson()));
+    } catch (_) {
+      if (mounted) _ref.read(appLoggerProvider).warn('danmaku', '保存弹幕设置失败');
     }
   }
 
@@ -269,12 +293,33 @@ class DanmakuSettingsNotifier extends StateNotifier<DanmakuSettings> {
     return _persist(state.copyWith(blockedWords: words));
   }
 
-  Future<void> setDandanplay(String appId, String appSecret) => _persist(
-        state.copyWith(
-          dandanplayAppId: appId.trim(),
-          dandanplayAppSecret: appSecret.trim(),
-        ),
-      );
+  Future<void> setDandanplay(String appId, String appSecret) async {
+    await ready;
+    if (!mounted) return;
+    final id = appId.trim();
+    final secret = appSecret.trim();
+    if (id.isEmpty != secret.isEmpty) {
+      throw ArgumentError('请同时填写或清空 AppId 和 AppSecret');
+    }
+    if (_migrationFailed) throw StateError('请重启后重试凭据迁移');
+    final vault = _ref.read(tokenVaultProvider);
+    final dao = _ref.read(settingsDaoProvider);
+    final oldSecret = state.dandanplayAppSecret;
+    Future<void> store(String value) => value.isEmpty
+        ? vault.delete(_secretKey) : vault.write(_secretKey, value);
+    await store(secret);
+    if (secret.isEmpty && await vault.read(_secretKey) != null) {
+      throw StateError('未能清除凭据');
+    }
+    try {
+      final next = state.copyWith(dandanplayAppId: id, dandanplayAppSecret: secret);
+      await dao.set(_settingsKey, jsonEncode(next.toJson()));
+      if (mounted) state = next;
+    } catch (_) {
+      await store(oldSecret);
+      rethrow;
+    }
+  }
 }
 
 final danmakuSettingsProvider =

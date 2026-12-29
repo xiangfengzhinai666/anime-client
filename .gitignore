@@ -8,7 +8,7 @@
 build/
 pubspec.lock.bak
 
-# 鏋勫缓浜х墿
+# 构建产物
 *.exe
 *.pdb
 *.dll
@@ -31,12 +31,13 @@ pubspec.lock.bak
 *.ipr
 *.iws
 
-# 绯荤粺
+# 系统
 Thumbs.db
 Desktop.ini
 .DS_Store
 
-# 鏈湴閰嶇疆涓庡嚟鎹紙涓ョ鎻愪氦锛?.env
+# 本地凭据
+.env
 .env.*
 local.properties
 *.local.json
@@ -46,7 +47,10 @@ secrets/
 *.p12
 *.pfx
 
-# 鏃ュ織涓庝复鏃?*.log
+# 日志与本地数据库
+*.log
+*.sqlite
+*.sqlite-*
 logs/
 *.tmp
 

@@ -132,6 +132,14 @@ class AnimeEpisode {
       );
 }
 
+/// 按实际集号查找。缺集时视频和弹幕都不能退回第 1 集。
+AnimeEpisode? episodeByIndex(Iterable<AnimeEpisode> episodes, int index) {
+  for (final episode in episodes) {
+    if (episode.index == index) return episode;
+  }
+  return null;
+}
+
 /// 角色（目前只有 AniList 提供）。
 @immutable
 class AnimeCharacter {

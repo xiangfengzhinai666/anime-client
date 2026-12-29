@@ -25,7 +25,8 @@ Write-Host "== Anime Client $version =="
 
 # 2) 构建 Windows release
 if (-not $SkipBuild) {
-    & 'C:\sofeware\software\flutter\bin\flutter.bat' build windows --release
+    $flutter = (Get-Command flutter.bat -CommandType Application -ErrorAction Stop).Source
+    & $flutter build windows --release
     if ($LASTEXITCODE -ne 0) { throw 'flutter build 失败' }
 }
 

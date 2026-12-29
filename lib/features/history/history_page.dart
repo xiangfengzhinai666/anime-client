@@ -7,7 +7,6 @@ import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/empty_state.dart';
 import '../../core/storage/app_database.dart';
 import '../catalog/widgets/cover_image.dart';
-import 'history_utils.dart';
 
 /// 观看历史页。
 ///
@@ -19,7 +18,8 @@ class HistoryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final history = ref.watch(recentHistoryProvider);
+    final limit = ref.watch(historyLimitProvider);
+    final history = ref.watch(historyListProvider);
 
     // 这个页面在 shell 之外，需要自己给 Scaffold（否则背景是白的）
     final theme = Theme.of(context);
@@ -62,6 +62,7 @@ class HistoryPage extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             Expanded(
               child: history.when(
+                skipLoadingOnReload: true,
                 loading: () =>
                     const Center(child: CircularProgressIndicator()),
                 error: (error, _) => EmptyState(
@@ -69,8 +70,7 @@ class HistoryPage extends ConsumerWidget {
                   title: '读取历史失败',
                   description: '$error',
                 ),
-                data: (items) {
-                  final latest = latestPerShow(items);
+                data: (latest) {
                   if (latest.isEmpty) {
                     return EmptyState(
                       icon: Icons.history_rounded,
@@ -83,11 +83,19 @@ class HistoryPage extends ConsumerWidget {
                     );
                   }
                   return ListView.separated(
-                    itemCount: latest.length,
+                    itemCount: latest.length > limit ? limit + 1 : latest.length,
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: AppSpacing.sm),
-                    itemBuilder: (context, index) =>
-                        _HistoryRow(item: latest[index], ref: ref),
+                    itemBuilder: (context, index) {
+                      if (index == limit) {
+                        return TextButton(
+                          onPressed: () => ref.read(historyLimitProvider.notifier)
+                              .state = limit + historyPageSize,
+                          child: const Text('加载更多'),
+                        );
+                      }
+                      return _HistoryRow(item: latest[index], ref: ref);
+                    },
                   );
                 },
               ),
@@ -210,7 +218,7 @@ class _HistoryRow extends StatelessWidget {
               },
               itemBuilder: (context) => const [
                 PopupMenuItem(value: 'detail', child: Text('查看详情')),
-                PopupMenuItem(value: 'delete', child: Text('删除这条记录')),
+                PopupMenuItem(value: 'delete', child: Text('删除本集记录')),
               ],
             ),
           ],

@@ -30,10 +30,22 @@ final settingsDaoProvider = Provider<SettingsDao>(
   (ref) => SettingsDao(ref.watch(appDatabaseProvider)),
 );
 
-/// 最近观看（首页/我的页用）。
+/// 首页最近观看。
 final recentHistoryProvider = StreamProvider<List<HistoryEntry>>(
-  (ref) => ref.watch(historyDaoProvider).watchRecent(limit: 20),
+  (ref) => ref.watch(historyDaoProvider).watchLatestShows(limit: 3),
 );
+
+final historyCountProvider = StreamProvider.autoDispose<int>(
+  (ref) => ref.watch(historyDaoProvider).watchShowCount(),
+);
+
+const historyPageSize = 20;
+final historyLimitProvider = StateProvider.autoDispose<int>((ref) => historyPageSize);
+
+final historyListProvider = StreamProvider.autoDispose<List<HistoryEntry>>((ref) {
+  final limit = ref.watch(historyLimitProvider);
+  return ref.watch(historyDaoProvider).watchLatestShows(limit: limit + 1);
+});
 
 /// 全部追番。
 final favoritesProvider = StreamProvider<List<FavoriteEntry>>(

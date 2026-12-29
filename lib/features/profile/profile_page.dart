@@ -16,13 +16,9 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final favorites = ref.watch(favoritesProvider);
-    final history = ref.watch(recentHistoryProvider);
+    final historyCount = ref.watch(historyCountProvider).valueOrNull ?? 0;
 
     final favoriteCount = favorites.maybeWhen(
-      data: (items) => items.length,
-      orElse: () => 0,
-    );
-    final historyCount = history.maybeWhen(
       data: (items) => items.length,
       orElse: () => 0,
     );
@@ -71,7 +67,7 @@ class ProfilePage extends ConsumerWidget {
               _MenuTile(
                 icon: Icons.storage_outlined,
                 title: '数据存储',
-                subtitle: 'SQLite · 观看记录 $historyCount 条',
+                subtitle: 'SQLite · 观看记录 $historyCount 部',
                 enabled: false,
                 onTap: () {},
               ),
@@ -79,7 +75,7 @@ class ProfilePage extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
           Text(
-            '个人自用项目，不对外分发。',
+            '开源追番客户端 · 观看记录保存在本机。',
             style: theme.textTheme.bodySmall,
           ),
         ],

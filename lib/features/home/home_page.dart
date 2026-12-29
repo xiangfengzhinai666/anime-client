@@ -9,7 +9,6 @@ import '../../app/widgets/page_scaffold.dart';
 import '../../app/widgets/section_header.dart';
 import '../catalog/catalog_providers.dart';
 import '../catalog/widgets/cover_image.dart';
-import '../history/history_utils.dart';
 import '../catalog/data/catalog_merge.dart';
 import '../catalog/data/catalog_models.dart';
 import '../catalog/widgets/anime_card.dart';
@@ -102,11 +101,9 @@ class HomePage extends ConsumerWidget {
                   ),
                 );
               }
-              // 同一部番只保留"最近看的那一集"
-              final latest = latestPerShow(items);
               return Column(
                 children: [
-                  for (final item in latest.take(3))
+                  for (final item in items)
                     _HistoryRow(
                       title: item.title.isEmpty
                           ? '番剧 ${item.bangumiId}'

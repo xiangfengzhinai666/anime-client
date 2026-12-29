@@ -182,7 +182,7 @@ class DanmakuRepository {
     int episodeIndex,
   ) async {
     final title = summary.title;
-    final mappingKey = 'danmaku:bili-map:$title';
+    final mappingKey = 'danmaku:bili-map:v2:${summary.id}:${summary.year}:$title';
     final cached = await _cache.get(mappingKey, ttl: const Duration(days: 7));
     String? seasonId = cached?['season_id'] as String?;
 
@@ -197,20 +197,18 @@ class DanmakuRepository {
             found.addAll(page.items);
           } catch (_) {}
           if (found.isNotEmpty) {
-            final best = pickBestCandidate(summary, found);
+            final best = pickReliableCandidate(summary, found);
             if (best != null && matchScore(summary, best) >= 6) break;
           }
         }
         // 按分数排序，逐个试：标题最像的可能是预告/特番（分集为 0）
-        final ranked = found.toList()
-          ..sort((a, b) => matchScore(summary, b).compareTo(matchScore(summary, a)));
+        final ranked = rankedMatches(summary, found);
         if (ranked.isEmpty) {
           _logger.debug('danmaku', 'B 站没有匹配到「$title」');
           return null;
         }
 
         for (final candidate in ranked.take(4)) {
-          if (!isReliableMatch(summary, candidate)) continue;
           final cid = await _tryBilibiliSeason(candidate.sourceId, episodeIndex);
           if (cid != null) {
             seasonId = candidate.sourceId;
@@ -238,15 +236,8 @@ class DanmakuRepository {
     try {
       final detail = await _bili.detail(seasonId);
       if (detail.episodes.isEmpty) return null;
-      AnimeEpisode? target;
-      for (final ep in detail.episodes) {
-        if (ep.index == episodeIndex) {
-          target = ep;
-          break;
-        }
-      }
-      target ??= detail.episodes.first;
-      if (target.cid == 0) return null;
+      final target = episodeByIndex(detail.episodes, episodeIndex);
+      if (target == null || target.cid == 0) return null;
       _logger.debug(
         'danmaku',
         'season=$seasonId 分集 ${detail.episodes.length} 个，第 $episodeIndex 集 cid=${target.cid}',

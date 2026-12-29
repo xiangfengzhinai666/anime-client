@@ -89,6 +89,8 @@ void main() {
       expect(restored.fontSize, 30);
       expect(restored.blockedWords, ['广告', '节奏']);
       expect(restored.dandanplayAppId, 'id');
+      expect(settings.toJson().containsKey('dandanplayAppSecret'), isFalse);
+      expect(restored.dandanplayAppSecret, isEmpty);
     });
 
     test('屏蔽词正则可以匹配', () {

@@ -54,7 +54,7 @@ int? seasonNumber(String title) {
     final raw = cn.group(1)!;
     return int.tryParse(raw) ?? digits[raw];
   }
-  final en = RegExp(r'\bSeason\s*(\d+)\b', caseSensitive: false)
+  final en = RegExp(r'\b(?:Season|S)\s*(\d+)\b', caseSensitive: false)
       .firstMatch(title);
   if (en != null) return int.tryParse(en.group(1)!);
   return null;
@@ -141,5 +141,45 @@ bool isReliableMatch(AnimeSummary wanted, AnimeSummary candidate) {
   if (wanted.year != null && candidate.year != null) {
     if ((wanted.year! - candidate.year!).abs() > 2) return false;
   }
-  return matchScore(wanted, candidate) >= 5;
+  final a = seasonNumber(wanted.title);
+  final b = seasonNumber(candidate.title);
+  if ((a ?? 1) != (b ?? 1)) return false;
+  final movie = RegExp(r'剧场版|劇場版|\bmovie\b', caseSensitive: false);
+  if (movie.hasMatch(wanted.title) != movie.hasMatch(candidate.title)) {
+    return false;
+  }
+  // 同一季的不同标法可以匹配，但「第二季」这类通用副标题不算片名。
+  String baseTitle(String title) => TitleMatcher.normalize(title
+      .replaceAll(RegExp(r'第[一二三四五六七八九十0-9]+季'), '')
+      .replaceAll(RegExp(r'\b(?:Season|S)\s*\d+\b', caseSensitive: false), ''));
+  final titles = [wanted.title, wanted.subtitle].map(baseTitle);
+  final aliases = [candidate.title, candidate.subtitle].map(baseTitle);
+  final related = titles.any((left) => left.isNotEmpty && aliases.any((right) {
+    if (left == right) return true;
+    if (left.length < 4 || right.length < 4) return false;
+    // 不允许把续作编号、Part 1/2 的差异当成单个错字。
+    if (left.replaceAll(RegExp(r'\D'), '') != right.replaceAll(RegExp(r'\D'), '')) {
+      return false;
+    }
+    return TitleMatcher.similar(left, right);
+  }));
+  return related && matchScore(wanted, candidate) >= 5;
 }
+
+/// 重复搜索词可能命中同一条目，按源和 ID 去重后再挑选分集。
+List<AnimeSummary> rankedMatches(
+  AnimeSummary wanted,
+  Iterable<AnimeSummary> candidates,
+) {
+  final seen = <String>{};
+  return candidates.where((item) =>
+      isReliableMatch(wanted, item) && seen.add(item.id)).toList()
+    ..sort((a, b) => matchScore(wanted, b).compareTo(matchScore(wanted, a)));
+}
+
+/// 先排除不可信的候选，避免兜底搜索时强行选中错误条目。
+AnimeSummary? pickReliableCandidate(
+  AnimeSummary wanted,
+  Iterable<AnimeSummary> candidates,
+) => pickBestCandidate(wanted,
+    candidates.where((item) => isReliableMatch(wanted, item)).toList());

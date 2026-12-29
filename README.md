@@ -2,7 +2,7 @@
 
 Windows 优先的追番客户端，参照 [Sle2p/AniCh](https://github.com/Sle2p/AniCh) 的产品形态**重新实现**（非 fork：上游无 LICENSE，且其 1.5.x 版本不开源）。
 
-> 当前状态：**S2 完成 ✅**（双源元数据：B 站 + AniList，搜索/索引/详情全部接通）
+> 当前状态：**v0.6.1** · [S6.1 修复记录](docs/S6.1-REPORT.md) · 续播、历史和跨源匹配回归通过。S7 计划接入多播放源。
 > 阶段报告：[S3](docs/S3-REPORT.md) · [S3 复验](docs/S3-VERIFY.md) · [S4（进行中）](docs/S4-REPORT.md) · [S4 长播测试](docs/S4-LONGPLAY.md) · [S5](docs/S5-REPORT.md) · [加新源](docs/ADD-SOURCE.md) · [S6 打包](docs/S6-REPORT.md) · [S7 计划](docs/S7-PLAN.md) · 待办与延后项：[docs/BACKLOG.md](docs/BACKLOG.md)  
 > 阶段报告：[S0](docs/S0-REPORT.md) · [S0 复验](docs/S0-VERIFY.md) · [S1](docs/S1-REPORT.md) · [S1 复验](docs/S1-VERIFY.md) · [S2](docs/S2-REPORT.md)
 
@@ -23,10 +23,12 @@ flutter build windows --release
 
 ```powershell
 flutter pub get
-flutter test                        # 3 个自检用例
+flutter test                        # 运行全部测试
 flutter run -d windows              # 开发运行
 flutter build windows --release     # 产出 build\windows\x64\runner\Release\anime_client.exe
 ```
+
+Windows 的发布构建建议放在纯英文路径下。若出现 gen_snapshot 无法读取 app.dill，请在纯英文路径重新构建。
 
 工具链版本与路径见 [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)（含代理、截图、已知坑）。
 
@@ -38,14 +40,15 @@ flutter build windows --release     # 产出 build\windows\x64\runner\Release\an
 - 追番（想看 / 在看 / 看过）、观看历史
 - 打包为可双击运行的 exe
 
-## 架构（S1 定型）
+## 主要目录
 
 ```
 lib/
 ├─ app/        主题令牌 · go_router · AppShell（宽屏侧栏/窄屏底栏）· Riverpod 注入
 ├─ core/       日志 · 全局错误兜底 · drift(SQLite) · 路径 · 开发开关
 ├─ features/   home / browse / search / library / profile / settings
-│              └─ catalog/  元数据层（B 站 + AniList + 缓存）
+│              ├─ catalog/  元数据与跨站匹配（次元城、B 站、AniList）
+│              └─ play / danmaku / history  播放、弹幕、观看记录
 └─ dev/        自渲染截图（DSH_SHOT）
 ```
 
@@ -61,7 +64,7 @@ lib/
 | 播放 | media_kit (libmpv) | 硬解 / HLS / 截图 / 倍速 |
 | 状态管理 | Riverpod | 可测、依赖清晰 |
 | 本地存储 | drift (SQLite) | 历史、追番、进度、弹幕缓存 |
-| 源接入 | 适配器插件化 | 加一个源 = 加一个 adapter，不改主流程 |
+| 源接入 | 搜索与详情使用适配器 | 播放源仍为次元城，多源播放在 S7 接入 |
 
 ## 阶段划分
 
@@ -74,12 +77,13 @@ lib/
 | S4 | 弹幕引擎 + 多路数据 | 🚧 进行中（次元城 + B站 已通） |
 | S5 | 追番 / 收藏 / 历史 | ✅ 完成 |
 | S6 | 打包（exe / 安装器） | ✅ 完成 |
+| S6.1 | 续播、历史、匹配与设置修复 | 自动化测试通过，待在线长播 |
 | S7 | 多源 + 四路弹幕（Tier 2） | 待开始 |
 | S8 | 超分 / 下载 / PIP / Android（Tier 3） | 待开始 |
 
 ## 约定
 
-- 仓库保持 **private**，不对外分发。
+- 仓库公开，项目源码采用 MIT 许可，第三方组件见 NOTICE.md。
 - 不提交任何账号、token、cookie；登录态仅存本机（Windows DPAPI 加密）。
 - 每个阶段一个 commit / tag，便于回滚。
 

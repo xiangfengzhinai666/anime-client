@@ -194,19 +194,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       final detail = await ref.read(animeDetailProvider(internalId).future);
       if (!mounted) return;
 
-      AnimeEpisode? target;
-      for (final ep in detail.episodes) {
-        if (ep.index == _episodeIndex) {
-          target = ep;
-          break;
-        }
-      }
-      target ??= detail.episodes.isEmpty ? null : detail.episodes.first;
-
+      final target = episodeByIndex(detail.episodes, _episodeIndex);
       if (target == null) {
         setState(() {
           _errorTitle = '没有可播放的分集';
-          _error = '这个番还没有分集数据，换个源或稍后再试';
+          _error = '当前源没有第 $_episodeIndex 集，请返回选择其他集数或稍后再试';
         });
         return;
       }
@@ -225,9 +217,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       final lines = await ref.refresh(playLinesProvider(sectionId).future);
       if (!mounted) return;
 
-      final resume = await ref.read(
-        resumePositionProvider((internalId: internalId, episode: target.index))
-            .future,
+      final resume = await readResumePosition(
+        ref.read(historyDaoProvider), internalId, target.index,
       );
       if (!mounted) return;
 
@@ -421,12 +412,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
 
   bool get _hasPrev {
     final eps = _detail?.episodes ?? const <AnimeEpisode>[];
-    return eps.isNotEmpty && _episodeIndex > eps.first.index;
+    return eps.isNotEmpty && episodeByIndex(eps, _episodeIndex - 1) != null;
   }
 
   bool get _hasNext {
     final eps = _detail?.episodes ?? const <AnimeEpisode>[];
-    return eps.isNotEmpty && _episodeIndex < eps.last.index;
+    return eps.isNotEmpty && episodeByIndex(eps, _episodeIndex + 1) != null;
   }
 
   void _gotoEpisode(int index) {
