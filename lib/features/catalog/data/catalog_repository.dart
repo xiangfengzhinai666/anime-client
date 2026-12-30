@@ -291,7 +291,16 @@ class CatalogRepositoryImpl implements CatalogRepository {
             CatalogSource.cycani => await cycani.detail(sourceId),
           };
 
-    await cache.put(internalId, detail.toJson());
+    if (force && detail.summary.source == CatalogSource.cycani &&
+        detail.episodes.isNotEmpty && detail.episodes.length < 100) {
+      _progressCache[internalId] = (detail.episodes.length, DateTime.now());
+    }
+    // 自动核对分集时，站点的临时空响应不能覆盖已有可用详情。
+    if (detail.summary.id == internalId &&
+        (detail.summary.source != CatalogSource.cycani ||
+          detail.episodes.any((e) => e.sectionId.isNotEmpty))) {
+      await cache.put(internalId, detail.toJson());
+    }
     return detail;
   }
 

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/utils/dev_env.dart';
 import '../../features/catalog/detail_page.dart';
 import '../../features/history/history_page.dart';
+import '../../features/library/weekly_page.dart';
 import '../../features/play/player_page.dart';
 import '../../features/settings/settings_page.dart';
 import '../shell/app_shell.dart';
@@ -37,6 +38,13 @@ GoRouter buildRouter({int initialTab = 0}) {
               ],
             ),
         ],
+      ),
+      GoRoute(
+        path: '/weekly',
+        name: 'weekly',
+        builder: (context, state) => WeeklyPage(
+          pending: state.uri.queryParameters['view'] == 'pending',
+        ),
       ),
       GoRoute(
         path: '/history',

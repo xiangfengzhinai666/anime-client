@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,12 +107,45 @@ final diskImageCacheProvider = Provider<CoverCache>((ref) {
   );
 });
 
-/// 首页：当季新番（次元城周表，中文标题 + 更新进度）。
-///
-/// 为什么不用 B 站连载中：那个池子里混着柯南/海绵宝宝这类长寿番，
-/// 且 B 站受版权限制，当季新番大量缺失。
-final homeSeasonProvider = FutureProvider<CatalogPage>((ref) {
-  return ref.watch(catalogRepositoryProvider).seasonNow(limit: 12);
+/// 首页和周表共用请求，只有首页截取前 12 部。
+typedef WeekSnapshot = ({List<AnimeSummary> items, DateTime fetched, bool offline});
+
+final weeklyProvider = FutureProvider<WeekSnapshot>((ref) async {
+  const cacheKey = 'cycani.weekly.v1';
+  final repo = ref.watch(catalogRepositoryProvider);
+  final cache = ref.watch(catalogCacheDaoProvider);
+  final now = DateTime.now().toUtc().add(const Duration(hours: 8));
+  final midnight = DateTime.utc(now.year, now.month, now.day + 1);
+  final untilMidnight = midnight.difference(now);
+  const interval = Duration(minutes: 30);
+  final timer = Timer(untilMidnight < interval ? untilMidnight : interval, ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  try {
+    final page = await repo.seasonNow(limit: 1000);
+    if (page.items.isEmpty) throw StateError('未获取到本周排期');
+    final fetched = DateTime.now().toUtc();
+    try {
+      await cache.put(cacheKey, {
+        'fetched': fetched.toIso8601String(),
+        'items': page.items.map((item) => item.toJson()).toList(),
+      });
+    } catch (_) {
+      // 缓存写入失败不阻塞本次结果。
+    }
+    return (items: page.items, fetched: fetched, offline: false);
+  } catch (_) {
+    final saved = await cache.get(cacheKey, ttl: const Duration(days: 7));
+    if (saved == null) rethrow;
+    final items = (saved['items'] as List)
+        .map((e) => AnimeSummary.fromJson(e as Map<String,dynamic>)).toList();
+    return (items: items, fetched: DateTime.parse(saved['fetched'] as String), offline: true);
+  }
+});
+
+final homeSeasonProvider = FutureProvider<CatalogPage>((ref) async {
+  final week = await ref.watch(weeklyProvider.future);
+  return CatalogPage(items: week.items.take(12).toList(), page: 1,
+    hasMore: week.items.length > 12, source: CatalogSource.cycani);
 });
 
 /// 首页：热门推荐（按追番人数，含连载）。

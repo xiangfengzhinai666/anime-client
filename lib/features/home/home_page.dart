@@ -8,6 +8,7 @@ import '../../app/widgets/empty_state.dart';
 import '../../app/widgets/page_scaffold.dart';
 import '../../app/widgets/section_header.dart';
 import '../catalog/catalog_providers.dart';
+import '../library/weekly_page.dart';
 import '../catalog/widgets/cover_image.dart';
 import '../catalog/data/catalog_merge.dart';
 import '../catalog/data/catalog_models.dart';
@@ -32,10 +33,11 @@ class HomePage extends ConsumerWidget {
       title: '首页',
       subtitle: '当季新番来自次元城（中文标题），老番轮播与推荐来自 B 站',
       actions: [
+        const WeeklyButton(),
         IconButton(
           tooltip: '刷新',
           onPressed: () {
-            ref.invalidate(homeSeasonProvider);
+            ref.invalidate(weeklyProvider);
             ref.invalidate(homePopularProvider);
             ref.invalidate(homeClassicProvider);
           },
@@ -61,7 +63,7 @@ class HomePage extends ConsumerWidget {
           ),
           _CatalogBlock(
             page: season,
-            onRetry: () => ref.invalidate(homeSeasonProvider),
+            onRetry: () => ref.invalidate(weeklyProvider),
             onOpen: open,
           ),
           const SizedBox(height: AppSpacing.xl),

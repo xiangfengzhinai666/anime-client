@@ -9,6 +9,8 @@ import '../../app/widgets/page_scaffold.dart';
 import '../../core/storage/app_database.dart';
 import '../../core/storage/daos.dart';
 import '../catalog/widgets/cover_image.dart';
+import 'weekly_page.dart';
+import 'weekly_updates.dart';
 
 /// 追番页：想看 / 在看 / 看过 三态。
 ///
@@ -27,6 +29,7 @@ class LibraryPage extends ConsumerWidget {
         subtitle: '想看、在看、看过 —— 全部保存在本机',
         scrollable: false,
         actions: [
+          const WeeklyButton(),
           favorites.maybeWhen(
             data: (items) => Text(
               '${items.length} 部',
@@ -127,7 +130,9 @@ class _FavoriteCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final internalId = '${item.source}:${item.bangumiId}';
+    final internalId = favoriteId(item);
+    final playId = ref.watch(currentLinksProvider).canonical(internalId);
+    final progress = ref.watch(updatesProvider.select((s) => s.shows[playId]));
 
     Future<void> move(String value) async {
       final dao = ref.read(favoritesDaoProvider);
@@ -165,14 +170,25 @@ class _FavoriteCard extends ConsumerWidget {
                 style: theme.textTheme.bodyMedium,
               ),
               Text(
-                item.totalEpisodes > 0
-                    ? '共 ${item.totalEpisodes} 话'
-                    : category.label,
+                progress != null
+                    ? '更新至 ${progress.released.last} 集 · ${progress.pending.isEmpty ? "已追平" : "待追 ${progress.pending.length} 集"}'
+                    : item.totalEpisodes > 0 ? '共 ${item.totalEpisodes} 话' : category.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall,
               ),
             ],
           ),
         ),
+        if (progress?.unread == true)
+          Positioned(
+            left: 8, top: 8,
+            child: IgnorePointer(child: Badge(
+              backgroundColor: theme.colorScheme.primary,
+              textColor: theme.colorScheme.onPrimary,
+              label: const Text('有更新'),
+            )),
+          ),
         Positioned(
           right: 0,
           top: 0,

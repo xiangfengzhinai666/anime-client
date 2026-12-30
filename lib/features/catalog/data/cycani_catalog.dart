@@ -34,14 +34,20 @@ class CycaniCatalog {
     );
     _ensureOk(json, '次元城周表');
 
-    final list = (_map(json['data'])['list'] as List? ?? const []);
+    return parseWeek(_map(json['data'])['list']);
+  }
+
+  static List<AnimeSummary> parseWeek(Object? list) {
+    if (list is! List) return const [];
     final seen = <int>{};
     final items = <AnimeSummary>[];
 
     for (final day in list) {
-      final videos = (_map(day)['videos'] as List? ?? const []);
+      final weekday = _int(_map(day)['weekday']);
+      final videos = _map(day)['videos'];
+      if (videos is! List || weekday == null || weekday < 1 || weekday > 7) continue;
       for (final raw in videos) {
-        final item = parseSummary(_map(raw));
+        final item = parseSummary(_map(raw), broadcastDay: weekday);
         if (item == null) continue;
         final id = int.tryParse(item.sourceId) ?? 0;
         if (!seen.add(id)) continue;
@@ -171,7 +177,7 @@ class CycaniCatalog {
   // ---------------------------------------------------------------- 解析
 
   /// 解析列表项（公开以便测试）。
-  static AnimeSummary? parseSummary(Map<String, dynamic> raw) {
+  static AnimeSummary? parseSummary(Map<String, dynamic> raw, {int? broadcastDay}) {
     final id = _int(raw['video_id']) ?? _int(raw['id']);
     final title = '${raw['title'] ?? ''}'.trim();
     if (id == null || id == 0 || title.isEmpty) return null;
@@ -185,6 +191,7 @@ class CycaniCatalog {
       source: CatalogSource.cycani,
       sourceId: '$id',
       title: title,
+      broadcastDay: broadcastDay,
       subtitle: '${raw['english_title'] ?? ''}',
       cover: _https('${raw['cover_url'] ?? ''}'),
       year: _int(raw['year']),

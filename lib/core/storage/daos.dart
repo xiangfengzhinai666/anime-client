@@ -83,6 +83,13 @@ class HistoryDao {
   ''', readsFrom: {_db.historyEntries})
       .map((row) => row.read<int>('n')).watchSingle();
 
+  /// 按番读取所有集的进度，避免最近观看的条数限制影响待追统计。
+  Stream<List<HistoryEntry>> watchShow(String source, int id) {
+    final query = _db.select(_db.historyEntries)
+      ..where((t) => t.source.equals(source) & t.bangumiId.equals(id));
+    return query.watch();
+  }
+
   /// 最近观看，按更新时间倒序。
   Stream<List<HistoryEntry>> watchRecent({int limit = 30}) {
     final query = _db.select(_db.historyEntries)

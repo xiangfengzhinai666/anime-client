@@ -34,6 +34,7 @@ class AnimeSummary {
     this.status = '',
     this.tags = const [],
     this.pubDate = '',
+    this.broadcastDay,
   });
 
   final CatalogSource source;
@@ -47,6 +48,9 @@ class AnimeSummary {
   final String status;
   final List<String> tags;
   final String pubDate;
+
+  /// 周一至周日分别为 1–7。只以站点给出的排期分组为准。
+  final int? broadcastDay;
 
   /// 跨源唯一 ID：`bili:46089` / `anilist:154587`。
   String get id => '${source.key}:$sourceId';
@@ -63,6 +67,7 @@ class AnimeSummary {
         'status': status,
         'tags': tags,
         'pubDate': pubDate,
+        if (broadcastDay != null) 'broadcastDay': broadcastDay,
       };
 
   factory AnimeSummary.fromJson(Map<String, dynamic> json) => AnimeSummary(
@@ -76,6 +81,7 @@ class AnimeSummary {
         score: (json['score'] as num?)?.toDouble(),
         status: '${json['status'] ?? ''}',
         tags: (json['tags'] as List?)?.map((e) => '$e').toList() ?? const [],
+        broadcastDay: json['broadcastDay'] as int?,
         pubDate: '${json['pubDate'] ?? ''}',
       );
 }
