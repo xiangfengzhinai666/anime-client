@@ -17,6 +17,7 @@ class HeroCarousel extends StatefulWidget {
     super.key,
     required this.items,
     required this.onOpen,
+    this.onBrowse,
     this.height = 300,
     this.visibleCount = 5,
     this.interval = const Duration(seconds: 6),
@@ -24,6 +25,7 @@ class HeroCarousel extends StatefulWidget {
 
   final List<AnimeSummary> items;
   final void Function(AnimeSummary anime) onOpen;
+  final VoidCallback? onBrowse;
   final double height;
   final int visibleCount;
   final Duration interval;
@@ -87,6 +89,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
     final slides = _slides;
     if (slides.isEmpty) return const SizedBox.shrink();
 
+    final compact = widget.height < 245;
+    final inset = compact ? 16.0 : 24.0;
     return MouseRegion(
       onEnter: (_) => _hovered = true,
       onExit: (_) => _hovered = false,
@@ -103,55 +107,97 @@ class _HeroCarouselState extends State<HeroCarousel> {
                     itemCount: slides.length,
                     onPageChanged: (i) => setState(() => _index = i),
                     itemBuilder: (context, i) => _Slide(
+                      compact: compact,
                       anime: slides[i],
                       onOpen: () => widget.onOpen(slides[i]),
                     ),
                   ),
                   Positioned(
-                    left: AppSpacing.md,
-                    right: AppSpacing.md,
-                    bottom: AppSpacing.md,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < slides.length; i++)
-                          GestureDetector(
+                    left: inset,
+                    top: 12,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: .54),
+                          borderRadius: AppRadius.pillAll,
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            '日漫老番推荐',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.onBrowse != null)
+                    Positioned(
+                      right: inset,
+                      top: 8,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: Colors.black54,
+                        ),
+                        onPressed: widget.onBrowse,
+                        child: const Text('查看全部  ›'),
+                      ),
+                    ),
+                  if (slides.length > 1)
+                    Positioned(
+                      right: inset,
+                      bottom: compact ? 8 : 20,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < slides.length; i++)
+                            GestureDetector(
+                              onTap: () => _controller.animateToPage(
+                                i,
+                                duration: AppDurations.normal,
+                                curve: Curves.easeOut,
+                              ),
+                              child: AnimatedContainer(
+                                duration: AppDurations.fast,
+                                width: i == _index ? 20 : 8,
+                                height: 8,
+                                margin: const EdgeInsets.only(right: 6),
+                                decoration: BoxDecoration(
+                                  color: i == _index
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.45),
+                                  borderRadius: AppRadius.pillAll,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(width: 8),
+                          _ArrowButton(
+                            icon: Icons.chevron_left_rounded,
                             onTap: () => _controller.animateToPage(
-                              i,
+                              (_index - 1) % slides.length,
                               duration: AppDurations.normal,
                               curve: Curves.easeOut,
                             ),
-                            child: AnimatedContainer(
-                              duration: AppDurations.fast,
-                              width: i == _index ? 20 : 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(right: 6),
-                              decoration: BoxDecoration(
-                                color: i == _index
-                                    ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.45),
-                                borderRadius: AppRadius.pillAll,
-                              ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          _ArrowButton(
+                            icon: Icons.chevron_right_rounded,
+                            onTap: () => _controller.animateToPage(
+                              (_index + 1) % slides.length,
+                              duration: AppDurations.normal,
+                              curve: Curves.easeOut,
                             ),
                           ),
-                        const Spacer(),
-                        _ArrowButton(
-                          icon: Icons.chevron_left_rounded,
-                          onTap: () => _controller.previousPage(
-                            duration: AppDurations.normal,
-                            curve: Curves.easeOut,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        _ArrowButton(
-                          icon: Icons.chevron_right_rounded,
-                          onTap: () => _controller.nextPage(
-                            duration: AppDurations.normal,
-                            curve: Curves.easeOut,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -163,7 +209,12 @@ class _HeroCarouselState extends State<HeroCarousel> {
 }
 
 class _Slide extends StatelessWidget {
-  const _Slide({required this.anime, required this.onOpen});
+  const _Slide({
+    required this.anime,
+    required this.onOpen,
+    required this.compact,
+  });
+  final bool compact;
 
   final AnimeSummary anime;
   final VoidCallback onOpen;
@@ -177,7 +228,14 @@ class _Slide extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           CoverImage(url: anime.cover, fit: BoxFit.cover, radius: 0),
-          // 底部渐变，保证文字可读
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xAF070710), Color(0x00070710)],
+                stops: [0, 0.7],
+              ),
+            ),
+          ),
           DecoratedBox(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
@@ -189,18 +247,19 @@ class _Slide extends StatelessWidget {
             ),
           ),
           Positioned(
-            left: AppSpacing.xl,
-            right: AppSpacing.xl,
-            bottom: AppSpacing.xxl,
+            left: compact ? 16 : 24,
+            right: compact ? 16 : 200,
+            bottom: compact ? 40 : 16,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   anime.title,
-                  maxLines: 2,
+                  maxLines: compact ? 1 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.headlineMedium?.copyWith(
+                    fontSize: compact ? 20 : 26,
                     color: Colors.white,
                     shadows: const [
                       Shadow(color: Colors.black54, blurRadius: 8),
@@ -210,11 +269,13 @@ class _Slide extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   _meta(anime),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: Colors.white70,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.md),
+                SizedBox(height: compact ? 4 : 10),
                 FilledButton.icon(
                   onPressed: onOpen,
                   icon: const Icon(Icons.info_outline_rounded, size: 18),
@@ -231,7 +292,9 @@ class _Slide extends StatelessWidget {
   static String _meta(AnimeSummary anime) {
     final parts = <String>[
       if (anime.year != null) '${anime.year}',
-      if ((anime.totalEpisodes ?? 0) > 0) '${anime.totalEpisodes} 话',
+      if ((anime.totalEpisodes ?? 0) > 0 &&
+          !RegExp(r'\d+\s*[话集]').hasMatch(anime.status))
+        '${anime.totalEpisodes} 话',
       if (anime.status.isNotEmpty) anime.status,
       if (anime.score != null) '评分 ${anime.score!.toStringAsFixed(1)}',
     ];

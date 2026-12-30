@@ -53,7 +53,7 @@ class HomePage extends ConsumerWidget {
 
     return PageScaffold(
       title: '首页',
-      subtitle: schedule?.offline == true ? '离线排期 · 联网后可刷新' : '放送排期与本站收录进度分开展示',
+      subtitle: schedule?.offline == true ? '离线排期 · 联网后可刷新' : null,
       actions: [
         const WeeklyButton(),
         IconButton(
@@ -69,7 +69,13 @@ class HomePage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(title: '继续观看', description: '本地记录'),
+          _CarouselBlock(
+            page: classic,
+            onOpen: open,
+            onRetry: () => ref.invalidate(homeClassicProvider),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          const SectionHeader(title: '继续观看'),
           history.when(
             loading: () => const SizedBox.shrink(),
             error: (e, _) => EmptyState(
@@ -85,34 +91,50 @@ class HomePage extends ConsumerWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 );
               }
-              return Column(
-                children: [
-                  for (final item in items)
-                    _HistoryRow(
-                      title: item.title.isEmpty
-                          ? '番剧 ${item.bangumiId}'
-                          : item.title,
-                      cover: item.cover,
-                      episode: item.episode,
-                      progress: item.durationSeconds == 0
-                          ? 0
-                          : item.positionSeconds / item.durationSeconds,
-                      onTap: () {
-                        final id = '${item.source}:${item.bangumiId}';
-                        if (item.source == 'cycani') {
-                          context.push(
-                            '/watch/${Uri.encodeComponent(id)}/${item.episode}',
-                          );
-                        } else {
-                          context.push('/bangumi/${Uri.encodeComponent(id)}');
-                        }
-                      },
-                    ),
-                ],
+              return LayoutBuilder(
+                builder: (context, box) {
+                  final columns = ((box.maxWidth + 12) / 312).floor().clamp(
+                    1,
+                    3,
+                  );
+                  final width = (box.maxWidth - (columns - 1) * 12) / columns;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      for (final item in items)
+                        SizedBox(
+                          width: width,
+                          child: _HistoryRow(
+                            title: item.title.isEmpty
+                                ? '番剧 ${item.bangumiId}'
+                                : item.title,
+                            cover: item.cover,
+                            episode: item.episode,
+                            progress: item.durationSeconds == 0
+                                ? 0
+                                : item.positionSeconds / item.durationSeconds,
+                            onTap: () {
+                              final id = '${item.source}:${item.bangumiId}';
+                              if (item.source == 'cycani') {
+                                context.push(
+                                  '/watch/${Uri.encodeComponent(id)}/${item.episode}',
+                                );
+                              } else {
+                                context.push(
+                                  '/bangumi/${Uri.encodeComponent(id)}',
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                    ],
+                  );
+                },
               );
             },
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.lg),
           if (schedule != null) ...[
             _HomeShelf(
               title: '今日排期',
@@ -170,20 +192,6 @@ class HomePage extends ConsumerWidget {
               onOpen: open,
               path: '/weekly?view=upcoming',
             ),
-          SectionHeader(
-            title: '日漫老番推荐',
-            description: '已完结 · 按追番人数',
-            trailing: TextButton(
-              onPressed: () => context.go('/browse'),
-              child: const Text('查看全部'),
-            ),
-          ),
-          _CarouselBlock(
-            page: classic,
-            onOpen: open,
-            onRetry: () => ref.invalidate(homeClassicProvider),
-          ),
-          const SizedBox(height: AppSpacing.xl),
         ],
       ),
     );
@@ -310,36 +318,46 @@ class _CarouselBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return page.when(
-      loading: () => Container(
-        height: 300,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: AppRadius.xlAll,
-          border: Border.all(
-            color: Theme.of(context).colorScheme.outlineVariant,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final height = (box.maxWidth * .255).clamp(226.0, 310.0);
+        return page.when(
+          loading: () => Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: AppRadius.xlAll,
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
           ),
-        ),
-      ),
-      error: (error, _) => EmptyState(
-        icon: Icons.cloud_off_rounded,
-        title: '推荐加载失败',
-        description: '$error',
-        compact: true,
-        action: FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
-      ),
-      data: (data) {
-        if (data.items.isEmpty) return const SizedBox.shrink();
-        // 轮播只要"好看的老番"：排除超长篇（柯南/海贼）与低分作
-        final pool = data.items.where((a) {
-          final eps = a.totalEpisodes;
-          final tooLong = eps != null && eps > 150;
-          final lowScore = (a.score ?? 0) < 8.0;
-          return !tooLong && !lowScore;
-        }).toList();
-        return HeroCarousel(
-          items: pool.length >= 3 ? pool : data.items,
-          onOpen: onOpen,
+          error: (error, _) => EmptyState(
+            icon: Icons.cloud_off_rounded,
+            title: '推荐加载失败',
+            description: '$error',
+            compact: true,
+            action: FilledButton.tonal(
+              onPressed: onRetry,
+              child: const Text('重试'),
+            ),
+          ),
+          data: (data) {
+            if (data.items.isEmpty) return const SizedBox.shrink();
+            // 轮播只要"好看的老番"：排除超长篇（柯南/海贼）与低分作
+            final pool = data.items.where((a) {
+              final eps = a.totalEpisodes;
+              final tooLong = eps != null && eps > 150;
+              final lowScore = (a.score ?? 0) < 8.0;
+              return !tooLong && !lowScore;
+            }).toList();
+            return HeroCarousel(
+              height: height,
+              onBrowse: () => context.go('/browse'),
+              items: pool.length >= 3 ? pool : data.items,
+              onOpen: onOpen,
+            );
+          },
         );
       },
     );
@@ -441,7 +459,6 @@ class _HistoryRow extends StatelessWidget {
         borderRadius: AppRadius.mdAll,
         onTap: onTap,
         child: Container(
-          margin: AppSpacing.itemGap,
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             color: theme.colorScheme.surface,
