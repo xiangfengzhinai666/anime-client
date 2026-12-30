@@ -233,13 +233,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       }
 
       final internalId = widget.internalId ?? '';
-      final detail = await ref.read(animeDetailProvider(internalId).future);
+      final raw = await ref.read(animeDetailProvider(internalId).future);
       if (!mounted) return;
-
+      final plan = await ref.read(mediaPlanProvider(internalId).future);
+      if (!mounted) return;
+      final detail = plan.numbers.isEmpty && plan.builtinEnabled ? raw : AnimeDetail(
+        summary: raw.summary,
+        episodes: plan.merge(raw.episodes),
+      );
       final target = episodeByIndex(detail.episodes, _episodeIndex);
       if (target == null) {
         setState(() {
-          _errorTitle = '没有可播放的分集';
+          _errorTitle = plan.builtinEnabled ? '没有可播放的分集' : '未匹配到已启用的片源';
           _error = '当前源没有第 $_episodeIndex 集，请返回选择其他集数或稍后再试';
         });
         return;
@@ -248,17 +253,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       final sectionId = target.sectionId;
       final source = detail.summary.source;
       final adapter = ref.read(playbackSourcesProvider).forSource(source);
-      if (adapter == null || !adapter.canPlay(target)) {
-        setState(() {
-          _errorTitle = '当前分集没有可用地址';
-          _error = '请返回详情页检查播放源或手动匹配其他条目';
-        });
-        return;
-      }
-
-      // 用 refresh 而不是 read：登录前失败的结果会被缓存，登录后必须重新请求
-      final lines = await ref.refresh(
-        playLinesProvider((source: source, episode: target)).future,
+      final lines = await plan.lines(
+        target.index,
+        adapter != null && adapter.canPlay(target)
+            ? () => ref.refresh(playLinesProvider((source: source, episode: target)).future)
+            : null,
       );
       if (!mounted) return;
 
@@ -282,7 +281,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
         _sectionId = sectionId;
       });
 
-      _session = LineSession(lines, preferred: preferred);
+      _session = LineSession(lines, preferred: plan.numbers.contains(target.index) ? null : preferred);
       await _tryLines(_retryPosition > 0 ? _retryPosition : resume);
     } catch (e) {
       if (!mounted) return;

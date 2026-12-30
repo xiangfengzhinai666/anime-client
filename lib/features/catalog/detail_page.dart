@@ -127,6 +127,7 @@ class AnimeDetailPage extends ConsumerWidget {
               if (link != null) {
                 ref.invalidate(animeDetailProvider(link.play.id));
               }
+              ref.invalidate(mediaPlanProvider(internalId));
               ref.invalidate(animeDetailProvider(internalId));
               ref.invalidate(animeEnrichmentProvider(internalId));
             },
@@ -198,14 +199,12 @@ class _DetailBody extends ConsumerWidget {
     final metadata = summary.source == CatalogSource.anilist;
     final preview =
         metadata && (summary.status == '未播出' || summary.status == '已取消');
-    final link = metadata
-        ? ref.watch(currentLinksProvider).fromCatalog(summary.id)
-        : null;
+    final link = ref.watch(currentLinksProvider).fromCatalog(summary.id);
     final attached = link == null || preview
         ? null
         : ref.watch(animeDetailProvider(link.play.id));
     final site = attached?.asData?.value;
-    final episodes = metadata
+    final baseEpisodes = metadata
         ? <AnimeEpisode>[
             if (link != null && site != null && site.summary.id == link.play.id)
               for (final ep in site.episodes)
@@ -221,6 +220,38 @@ class _DetailBody extends ConsumerWidget {
                   ),
           ]
         : detail.episodes;
+    final playbackId = link?.play.id ?? internalId;
+    final media = preview ? null : ref.watch(mediaPlanProvider(playbackId));
+    final plan = media?.asData?.value;
+    final allowSite = plan?.builtinEnabled ?? true;
+    final libraryEpisodes = <int, int>{
+      for (final index in plan?.numbers ?? const <int>{})
+        if ((link?.toCatalog(index) ?? index) > 0 &&
+            ((summary.totalEpisodes ?? 0) <= 0 ||
+                (link?.toCatalog(index) ?? index) <= summary.totalEpisodes!))
+          (link?.toCatalog(index) ?? index): index,
+    };
+    final episodes = baseEpisodes
+        .where((ep) => allowSite || libraryEpisodes.containsKey(ep.index))
+        .toList();
+    final known = episodes.map((ep) => ep.index).toSet();
+    for (final n in libraryEpisodes.keys) {
+      if (!known.contains(n)) {
+        episodes.add(AnimeEpisode(index: n, title: '第 $n 集'));
+      }
+    }
+    if (libraryEpisodes.isNotEmpty) {
+      episodes.sort((a, b) => a.index.compareTo(b.index));
+    }
+    void play(int index) {
+      final fileIndex = libraryEpisodes[index];
+      if (fileIndex != null) {
+        context.push('/watch/${Uri.encodeComponent(playbackId)}/$fileIndex');
+      } else {
+        _playResolved(context, ref, detail, index);
+      }
+    }
+
     final targets = direct
         ? [
             CatalogSource.bili,
@@ -245,8 +276,13 @@ class _DetailBody extends ConsumerWidget {
                 favoriteButton: _FavoriteButton(detail: detail),
                 firstEpisode: episodes.firstOrNull?.index,
                 findSource:
-                    metadata && !preview && link == null && targets.isNotEmpty,
-                onPlay: (index) => _playResolved(context, ref, detail, index),
+                    allowSite &&
+                    metadata &&
+                    episodes.isEmpty &&
+                    !preview &&
+                    link == null &&
+                    targets.isNotEmpty,
+                onPlay: play,
               ),
               const SizedBox(height: AppSpacing.xl),
               if (!preview && (metadata || episodes.isNotEmpty))
@@ -280,13 +316,16 @@ class _DetailBody extends ConsumerWidget {
                     ? '该源没有提供分集'
                     : '共 ${episodes.length} 集',
               ),
-              if (attached?.isLoading == true)
+              if (attached?.isLoading == true ||
+                  (episodes.isEmpty && media?.isLoading == true))
                 const LinearProgressIndicator()
               else if (episodes.isEmpty)
                 EmptyState(
                   icon: Icons.playlist_remove_rounded,
                   title: preview
                       ? summary.status
+                      : !allowSite
+                      ? '未匹配到已启用的片源'
                       : attached?.hasError == true
                       ? '分集读取失败'
                       : metadata
@@ -294,6 +333,8 @@ class _DetailBody extends ConsumerWidget {
                       : '暂无分集信息',
                   description: preview
                       ? '可以先加入「想看」，开播后再查看收录。'
+                      : !allowSite
+                      ? '检查播放源是否启用，以及文件夹名称和集号。'
                       : metadata
                       ? '可以先追番，或手动匹配已收录的播放源。'
                       : '换个源或稍后重试',
@@ -311,13 +352,14 @@ class _DetailBody extends ConsumerWidget {
                   fallbackCover: detail.summary.cover,
                   // 只有"当前源缺播放地址、且没有别的路"才标注；能播/可自动找源不标
                   badgeFor: (ep) {
+                    if (libraryEpisodes.containsKey(ep.index)) return '媒体库';
                     if (ep.sectionId.isNotEmpty) return null;
                     if (direct) {
                       return '缺地址';
                     }
                     return null;
                   },
-                  onPlay: (index) => _playResolved(context, ref, detail, index),
+                  onPlay: play,
                 ),
               const SizedBox(height: AppSpacing.xl),
               _EnrichmentSection(internalId: internalId),
@@ -354,6 +396,7 @@ class _Header extends StatelessWidget {
       if ((summary.totalEpisodes ?? 0) > 0) '${summary.totalEpisodes} 话',
       if (summary.status.isNotEmpty) summary.status,
       '来源 ${summary.source.label}',
+      summary.id.replaceFirst(':', '-'),
     ];
 
     return Row(

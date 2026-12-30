@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../play/play_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -147,11 +148,10 @@ class _HistoryRow extends StatelessWidget {
     return InkWell(
       borderRadius: AppRadius.mdAll,
       // 次元城能直接播；其它源（B站/AniList）没有播放地址，跳详情页自动找源
-      onTap: () => item.source == 'cycani'
-          ? context.push(
-              '/watch/${Uri.encodeComponent(internalId)}/${item.episode}',
-            )
-          : context.push('/bangumi/${Uri.encodeComponent(internalId)}'),
+      onTap: () async {
+        final route = await resumeRoute(ref, internalId, item.episode);
+        if (context.mounted) context.push(route);
+      },
       child: Container(
         padding: const EdgeInsets.all(AppSpacing.sm),
         decoration: BoxDecoration(

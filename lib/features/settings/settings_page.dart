@@ -13,6 +13,7 @@ import '../../core/utils/app_paths.dart';
 import '../danmaku/danmaku_settings.dart';
 import '../danmaku/data/danmaku_models.dart';
 import '../play/play_providers.dart';
+import 'media_sources_page.dart';
 import '../play/widgets/cycani_login_dialog.dart';
 
 /// 设置页（全屏二级页）。
@@ -88,7 +89,15 @@ class SettingsPage extends ConsumerWidget {
               _Card(
                 child: Column(
                   children: [
-                    const _AutoNextTile(),
+                    ListTile(
+                        leading:const Icon(Icons.storage_rounded),
+                        title:const Text('播放源管理'),
+                        subtitle:const Text('次元城、媒体文件夹和 WebDAV'),
+                        trailing:const Icon(Icons.chevron_right),
+                        onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const MediaSourcesPage())),
+                      ),
+                      const Divider(height: 1),
+                      const _AutoNextTile(),
                     const Divider(height: 1),
                     const _LocalFileTile(),
                   ],

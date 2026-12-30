@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../play/play_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -114,17 +115,10 @@ class HomePage extends ConsumerWidget {
                             progress: item.durationSeconds == 0
                                 ? 0
                                 : item.positionSeconds / item.durationSeconds,
-                            onTap: () {
+                            onTap: () async {
                               final id = '${item.source}:${item.bangumiId}';
-                              if (item.source == 'cycani') {
-                                context.push(
-                                  '/watch/${Uri.encodeComponent(id)}/${item.episode}',
-                                );
-                              } else {
-                                context.push(
-                                  '/bangumi/${Uri.encodeComponent(id)}',
-                                );
-                              }
+                              final route = await resumeRoute(ref, id, item.episode);
+                              if (context.mounted) context.push(route);
                             },
                           ),
                         ),

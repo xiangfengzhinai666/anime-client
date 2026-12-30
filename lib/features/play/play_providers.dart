@@ -7,6 +7,7 @@ import '../catalog/catalog_providers.dart';
 import '../catalog/data/catalog_models.dart';
 import 'data/cycani_auth.dart';
 import 'data/play_models.dart';
+import 'data/media_libraries.dart';
 import 'data/play_repository.dart';
 import 'data/play_sources.dart';
 import '../danmaku/data/danmaku_models.dart';
@@ -69,6 +70,26 @@ final playbackSourcesProvider = Provider<PlaybackSources>((ref) {
     ),
   ]);
 });
+
+final mediaLibrariesProvider = StreamProvider<List<MediaLibrary>>((ref) =>
+  ref.watch(settingsDaoProvider).watch(MediaLibrary.key).map(MediaLibrary.decode));
+
+final mediaPlanProvider = FutureProvider.autoDispose.family<MediaPlan,String>((ref,id) async{
+  final libraries=ref.watch(mediaLibrariesProvider.future);
+  final detail=ref.watch(animeDetailProvider(id).future);
+  return MediaPlan.load(await libraries,await detail);
+});
+
+/// 媒体库不再提供这集时，回到资料页。
+Future<String> resumeRoute(WidgetRef ref, String id, int episode) async {
+  final encoded = Uri.encodeComponent(id);
+  if (id.startsWith('cycani:')) return '/watch/$encoded/$episode';
+  try {
+    final plan = await ref.read(mediaPlanProvider(id).future);
+    if (plan.numbers.contains(episode)) return '/watch/$encoded/$episode';
+  } catch (_) {}
+  return '/bangumi/$encoded';
+}
 
 typedef LineRequest = ({CatalogSource source, AnimeEpisode episode});
 final playLinesProvider =
