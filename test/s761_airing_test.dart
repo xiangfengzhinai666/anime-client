@@ -193,7 +193,7 @@ void main() {
       [],
       [media(status, name: '手札が多めのビクトリア', year: year)],
       now,
-    ).single.airing!.state;
+    ).singleWhere((s) => s.id == item.id).airing!.state;
     expect(state('FINISHED', 2026), AiringState.ended);
     expect(state('HIATUS', 2026), AiringState.paused);
     expect(state('FINISHED', 2025), AiringState.uncertain);

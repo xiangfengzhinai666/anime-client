@@ -12,6 +12,7 @@ class AiringInfo {
     this.start,
     this.total,
     this.evidence = '',
+    this.catalogId,
   });
   final AiringState state;
   final DateTime? next;
@@ -20,6 +21,7 @@ class AiringInfo {
   final DateTime? start;
   final int? total;
   final String evidence;
+  final int? catalogId;
 
   bool recent(DateTime now) {
     if (state != AiringState.ended || ended == null) return false;
@@ -64,6 +66,7 @@ class AiringInfo {
     'start': start?.toIso8601String(),
     'total': total,
     'evidence': evidence,
+    if (catalogId != null) 'catalogId': catalogId,
   };
 
   factory AiringInfo.fromJson(Map<String, dynamic> row) => AiringInfo(
@@ -76,6 +79,7 @@ class AiringInfo {
     ended: DateTime.tryParse('${row["ended"]}'),
     start: DateTime.tryParse('${row["start"]}'),
     total: row['total'] as int?,
+    catalogId: row['catalogId'] as int?,
     evidence: row['evidence'] as String? ?? '',
   );
 }

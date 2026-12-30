@@ -262,7 +262,14 @@ class _HomeShelf extends StatelessWidget {
                                       Text(
                                         updates != null
                                             ? '本站第 ${updates!.shows[item.id]!.released.last} 集 · 待追 ${updates!.shows[item.id]!.pending.length} 集'
-                                            : item.airing?.label ?? item.status,
+                                            : item.airing == null
+                                            ? item.status
+                                            : item.source ==
+                                                      CatalogSource.anilist &&
+                                                  item.airing?.state !=
+                                                      AiringState.upcoming
+                                            ? '${item.availability} · ${item.airing!.label}'
+                                            : item.airing!.label,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.labelMedium

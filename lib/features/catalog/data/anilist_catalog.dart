@@ -153,11 +153,7 @@ query ($id: Int) {
       synopsis: _plainText('${m['description'] ?? ''}'),
       originalTitle: '${_map(m['title'])['native'] ?? ''}',
       characters: characters,
-      episodes: [
-        // AniList 不提供分集列表，只有总集数；这里只给出占位集数，不伪造标题
-        for (var i = 1; i <= (summary.totalEpisodes ?? 0); i++)
-          AnimeEpisode(index: i, title: '第 $i 集'),
-      ],
+      // 总集数仅用于资料和手动对齐，不代表已有播放资源。
       followerCount: m['popularity'] as int?,
       fetchedAt: DateTime.now(),
     );

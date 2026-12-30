@@ -103,6 +103,7 @@ class AnimeCard extends ConsumerWidget {
       final year = anime.year == null ? '' : '${anime.year} · ';
       return anime.airing==null ? '$year更新至 $progress 话' : '本站第 $progress 集';
     }
+    if (anime.airing != null) return anime.availability;
     // status 里已经带集数（"全26话"/"更新至第8集"）时，不再重复显示总集数
     final statusHasEpisodes = anime.status.contains('话');
     final parts = <String>[

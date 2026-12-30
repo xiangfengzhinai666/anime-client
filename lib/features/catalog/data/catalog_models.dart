@@ -60,8 +60,16 @@ class AnimeSummary {
   bool get scheduled => airing == null || airing!.state == AiringState.ongoing;
 
 
-  AnimeSummary withAiring(AiringInfo info, {int? day}) => AnimeSummary(
-    source: source, sourceId: sourceId, title: title, subtitle: subtitle, siteEpisode: siteEpisode,
+  String? get airingCatalogId => airing?.catalogId == null ? null : 'anilist:${airing!.catalogId}';
+
+  String get availability {
+    if (airing?.state == AiringState.upcoming) return '即将开播';
+    if (source == CatalogSource.anilist) return '等待收录';
+    return '本站已收录';
+  }
+
+  AnimeSummary withAiring(AiringInfo info, {int? day, String? displayTitle}) => AnimeSummary(
+    source: source, sourceId: sourceId, title: displayTitle ?? title, subtitle: subtitle, siteEpisode: siteEpisode,
     cover: cover, year: year, totalEpisodes: totalEpisodes, score: score,
     status: status, tags: tags, pubDate: pubDate,
     broadcastDay: day ?? broadcastDay, airing: info,

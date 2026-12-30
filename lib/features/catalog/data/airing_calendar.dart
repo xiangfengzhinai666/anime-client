@@ -125,8 +125,13 @@ fragment show on Media { id title { native english romaji } synonyms status epis
       for (int page = 1; page <= 4; page++)
         _cached('calendar.ani.v1.$page', () => _page(page, today)),
     ]);
-    final items = await primary;
-    if (items.isEmpty) return [];
+    // 目录请求互相独立，播放站失败或长时间无响应时仍展示资料。
+    List<AnimeSummary> items;
+    try {
+      items = await primary.timeout(const Duration(seconds: 12));
+    } catch (_) {
+      items = const [];
+    }
     final result = await catalogs;
     return reconcile(
       items,
@@ -172,12 +177,21 @@ fragment show on Media { id title { native english romaji } synonyms status epis
           [];
       final bg = matches.length == 1 ? matches.single : null;
       final candidates = manual == null
-          ? byId.values.where((a) => _same(item, bg, a, aliases[a]!)).toList()
+          ? byId.values
+                .where(
+                  (a) =>
+                      links.fromCatalog('anilist:${a['id']}') == null &&
+                      _same(item, bg, a, aliases[a]!),
+                )
+                .toList()
           : [
               if (byId[manual.catalog.sourceId] != null)
                 byId[manual.catalog.sourceId]!,
             ];
-      final record = candidates.length == 1 ? candidates.single : null;
+      final record =
+          candidates.length == 1 && !used.contains(candidates.single['id'])
+          ? candidates.single
+          : null;
       if (record != null) used.add(record['id']);
       final info = _resolve(
         item,
@@ -185,7 +199,7 @@ fragment show on Media { id title { native english romaji } synonyms status epis
         record,
         now,
         date,
-        manual != null || candidates.length > 1 || matches.length > 1,
+        manual != null || candidates.isNotEmpty || matches.length > 1,
       );
       final day = info.next != null
           ? beijing(info.next!).weekday
@@ -198,21 +212,70 @@ fragment show on Media { id title { native english romaji } synonyms status epis
       );
     }
 
-    // 预告片单只挂资料页，不伪造次元城 ID 或可播放分集。
+    // 独立资料条目保留 AniList ID。只有已确认的手动关联才可跨站跟踪分集。
+    final localized = <String, String>{};
+    final ambiguous = <String>{};
+    for (final pair in originalTitles.entries) {
+      final native = _key(pair.value);
+      if (localized.containsKey(native)) ambiguous.add(native);
+      localized[native] = pair.key;
+    }
     for (final entry in byId.values) {
-      if (entry['status'] != 'NOT_YET_RELEASED' || used.contains(entry['id'])) {
-        continue;
-      }
+      if (used.contains(entry['id'])) continue;
+      final status = entry['status'];
       final start = _date(entry['startDate']);
-      if (start == null ||
-          start.isBefore(date) ||
-          start.difference(date).inDays > 90) {
+      if (status == 'NOT_YET_RELEASED') {
+        if (start == null ||
+            start.isBefore(date) ||
+            start.difference(date).inDays > 90) {
+          continue;
+        }
+      } else if (status == 'FINISHED') {
+        final end = _date(entry['endDate']);
+        if (end == null ||
+            end.isAfter(date) ||
+            date.difference(end).inDays >= 14) {
+          continue;
+        }
+      } else if (status != 'RELEASING' && status != 'HIATUS') {
         continue;
       }
+      if (entry['title'] is! JsonRow) continue;
       final summary = AniListCatalog.parseSummary(entry);
       if (summary == null) continue;
-      final info = _resolve(summary, null, entry, now, date, false);
-      result.add(summary.withAiring(info));
+      final native = _key('${entry['title']['native'] ?? ''}');
+      final matches = calendar[native]?.where((b) {
+        final date = DateTime.tryParse('${b["air_date"]}');
+        return start != null &&
+            date != null &&
+            start.difference(date).inDays.abs() <= 3 &&
+            _key('${b["name"] ?? ""}') == native;
+      }).toList();
+      final bg = matches?.length == 1 ? matches!.single : null;
+      final info = _resolve(summary, bg, entry, now, date, false);
+      final day = info.next != null
+          ? beijing(info.next!).weekday
+          : bg?['air_weekday'];
+      final validDay = day is int && day >= 1 && day <= 7;
+      if (info.state == AiringState.ongoing && !validDay) continue;
+      // 无播出日且没有同名日历条目的长期更新短片不占用新番周表。
+      if (info.state == AiringState.uncertain && bg == null) continue;
+      final cn = '${bg?['name_cn'] ?? ''}'.trim();
+      final original = '${entry['title']['native'] ?? ''}'.trim();
+      final title = cn.isNotEmpty
+          ? cn
+          : ambiguous.contains(native)
+          ? null
+          : localized[native] ?? (original.isEmpty ? null : original);
+      final binding = links.fromCatalog(summary.id);
+      final item = binding?.play ?? summary;
+      result.add(
+        item.withAiring(
+          info,
+          day: validDay ? day : null,
+          displayTitle: binding == null ? title : null,
+        ),
+      );
     }
     return result;
   }
@@ -343,6 +406,7 @@ fragment show on Media { id title { native english romaji } synonyms status epis
             ? ep['episode'] as int?
             : null,
         total: ani['episodes'] as int?,
+        catalogId: ani['id'] as int?,
         ended: end,
         start: start,
         evidence: bg == null ? 'AniList' : 'Bangumi · AniList',

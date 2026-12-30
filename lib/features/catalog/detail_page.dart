@@ -32,32 +32,52 @@ Future<void> _playResolved(
   }
   final route = ModalRoute.of(context);
   final notice = messenger.showSnackBar(
-    const SnackBar(content:Text('正在匹配播放源…'),duration: Duration(seconds: 2)),
+    const SnackBar(content: Text('正在匹配播放源…'), duration: Duration(seconds: 2)),
   );
   try {
     final links = await store.read();
     if (!context.mounted || route?.isCurrent == false) return;
     final address = await registry.resolve(
-      detail:detail,episode:episode,links:links,lookup:(id)=>repo.detail(id),
+      detail: detail,
+      episode: episode,
+      links: links,
+      lookup: (id) => repo.detail(id),
     );
     if (!context.mounted || route?.isCurrent == false) return;
-    if (links.fromCatalog(detail.summary.id)?.destination != (await store.read()).fromCatalog(detail.summary.id)?.destination) return;
+    if (links.fromCatalog(detail.summary.id)?.destination !=
+        (await store.read()).fromCatalog(detail.summary.id)?.destination) {
+      return;
+    }
     if (!context.mounted || route?.isCurrent == false) return;
     notice.close();
     if (address != null) {
-      context.push('/watch/${Uri.encodeComponent(address.id)}/${address.episode}');
+      context.push(
+        '/watch/${Uri.encodeComponent(address.id)}/${address.episode}',
+      );
       return;
     }
     final manual = links.fromCatalog(detail.summary.id);
-    messenger.showSnackBar(SnackBar(
-      content: Text(manual==null ? '没有找到可靠的播放源，请手动匹配' : '已选条目没有对应集数，请检查分集匹配'),
-      action: registry.adapters.isEmpty ? null : SnackBarAction(
-        label: '手动匹配',
-        onPressed: () {
-          if (context.mounted) editShowLink(context, detail, registry.adapters.first.source);
-        },
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          manual == null ? '没有找到可靠的播放源，请手动匹配' : '已选条目没有对应集数，请检查分集匹配',
+        ),
+        action: registry.adapters.isEmpty
+            ? null
+            : SnackBarAction(
+                label: '手动匹配',
+                onPressed: () {
+                  if (context.mounted) {
+                    editShowLink(
+                      context,
+                      detail,
+                      registry.adapters.first.source,
+                    );
+                  }
+                },
+              ),
       ),
-    ));
+    );
   } catch (_) {
     if (!context.mounted) return;
     notice.close();
@@ -73,6 +93,16 @@ class AnimeDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(animeDetailProvider(internalId));
+    final scheduled =
+        internalId.startsWith('anilist:') && ref.exists(weeklyProvider)
+        ? ref
+              .watch(weeklyProvider)
+              .asData
+              ?.value
+              .items
+              .where((s) => s.id == internalId)
+              .firstOrNull
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -80,7 +110,7 @@ class AnimeDetailPage extends ConsumerWidget {
         surfaceTintColor: Colors.transparent,
         title: Text(
           detail.maybeWhen(
-            data: (d) => d.summary.title,
+            data: (d) => scheduled?.title ?? d.summary.title,
             orElse: () => '番剧详情',
           ),
           maxLines: 1,
@@ -91,6 +121,12 @@ class AnimeDetailPage extends ConsumerWidget {
             tooltip: '刷新',
             icon: const Icon(Icons.refresh_rounded),
             onPressed: () {
+              final link = ref
+                  .read(currentLinksProvider)
+                  .fromCatalog(internalId);
+              if (link != null) {
+                ref.invalidate(animeDetailProvider(link.play.id));
+              }
               ref.invalidate(animeDetailProvider(internalId));
               ref.invalidate(animeEnrichmentProvider(internalId));
             },
@@ -99,25 +135,49 @@ class AnimeDetailPage extends ConsumerWidget {
       ),
       body: detail.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: EmptyState(
-                icon: Icons.cloud_off_rounded,
-                title: '加载失败',
-                description: '$error',
-                action: FilledButton.tonal(
-                  onPressed: () =>
-                      ref.invalidate(animeDetailProvider(internalId)),
-                  child: const Text('重试'),
+        error: (error, _) => scheduled != null
+            ? _DetailBody(
+                detail: AnimeDetail(
+                  summary: scheduled,
+                  synopsis: '详细资料暂时无法获取。仍可使用周表中的信息追番。',
+                ),
+                internalId: internalId,
+              )
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.xl),
+                    child: EmptyState(
+                      icon: Icons.cloud_off_rounded,
+                      title: '加载失败',
+                      description: '$error',
+                      action: FilledButton.tonal(
+                        onPressed: () =>
+                            ref.invalidate(animeDetailProvider(internalId)),
+                        child: const Text('重试'),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+        data: (data) => _DetailBody(
+          detail: scheduled == null || data.summary.id != scheduled.id
+              ? data
+              : AnimeDetail(
+                  summary: AnimeSummary.fromJson({
+                    ...data.summary.toJson(),
+                    'title': scheduled.title,
+                  }),
+                  synopsis: data.synopsis,
+                  originalTitle: data.originalTitle,
+                  areas: data.areas,
+                  characters: data.characters,
+                  followerCount: data.followerCount,
+                  fetchedAt: data.fetchedAt,
+                ),
+          internalId: internalId,
         ),
-        data: (data) => _DetailBody(detail: data, internalId: internalId),
       ),
     );
   }
@@ -135,8 +195,41 @@ class _DetailBody extends ConsumerWidget {
     final summary = detail.summary;
     final registry = ref.watch(playbackSourcesProvider);
     final direct = registry.forSource(summary.source) != null;
+    final metadata = summary.source == CatalogSource.anilist;
+    final preview =
+        metadata && (summary.status == '未播出' || summary.status == '已取消');
+    final link = metadata
+        ? ref.watch(currentLinksProvider).fromCatalog(summary.id)
+        : null;
+    final attached = link == null || preview
+        ? null
+        : ref.watch(animeDetailProvider(link.play.id));
+    final site = attached?.asData?.value;
+    final episodes = metadata
+        ? <AnimeEpisode>[
+            if (link != null && site != null && site.summary.id == link.play.id)
+              for (final ep in site.episodes)
+                if (registry.forSource(site.summary.source)?.canPlay(ep) ==
+                        true &&
+                    link.toCatalog(ep.index) > 0 &&
+                    ((summary.totalEpisodes ?? 0) <= 0 ||
+                        link.toCatalog(ep.index) <= summary.totalEpisodes!))
+                  AnimeEpisode(
+                    index: link.toCatalog(ep.index),
+                    title: ep.title,
+                    cover: ep.cover,
+                  ),
+          ]
+        : detail.episodes;
     final targets = direct
-        ? [CatalogSource.bili, if (ref.watch(currentLinksProvider).fromPlay(summary.id, CatalogSource.anilist) != null) CatalogSource.anilist]
+        ? [
+            CatalogSource.bili,
+            if (ref
+                    .watch(currentLinksProvider)
+                    .fromPlay(summary.id, CatalogSource.anilist) !=
+                null)
+              CatalogSource.anilist,
+          ]
         : registry.adapters.map((a) => a.source).toList();
 
     return SingleChildScrollView(
@@ -150,11 +243,13 @@ class _DetailBody extends ConsumerWidget {
               _Header(
                 detail: detail,
                 favoriteButton: _FavoriteButton(detail: detail),
-                onPlay: (index) =>
-                    _playResolved(context, ref, detail, index),
+                firstEpisode: episodes.firstOrNull?.index,
+                findSource:
+                    metadata && !preview && link == null && targets.isNotEmpty,
+                onPlay: (index) => _playResolved(context, ref, detail, index),
               ),
               const SizedBox(height: AppSpacing.xl),
-              if (detail.episodes.isNotEmpty)
+              if (!preview && (metadata || episodes.isNotEmpty))
                 for (final target in targets) ...[
                   ShowLinkCard(detail: detail, target: target),
                   const SizedBox(height: AppSpacing.lg),
@@ -177,25 +272,41 @@ class _DetailBody extends ConsumerWidget {
               ],
               SectionHeader(
                 title: '剧集',
-                description: detail.episodes.isEmpty
+                description: metadata
+                    ? (episodes.isEmpty
+                          ? '分集以上线收录为准'
+                          : '可播放 ${episodes.length} 集')
+                    : episodes.isEmpty
                     ? '该源没有提供分集'
-                    : '共 ${detail.episodes.length} 集',
+                    : '共 ${episodes.length} 集',
               ),
-              if (detail.episodes.isEmpty)
+              if (attached?.isLoading == true)
+                const LinearProgressIndicator()
+              else if (episodes.isEmpty)
                 EmptyState(
                   icon: Icons.playlist_remove_rounded,
-                  title: '暂无分集信息',
-                  description: summary.source == CatalogSource.anilist
-                      ? 'AniList 只提供总集数，分集信息需要 B 站源'
+                  title: preview
+                      ? summary.status
+                      : attached?.hasError == true
+                      ? '分集读取失败'
+                      : metadata
+                      ? '等待收录'
+                      : '暂无分集信息',
+                  description: preview
+                      ? '可以先加入「想看」，开播后再查看收录。'
+                      : metadata
+                      ? '可以先追番，或手动匹配已收录的播放源。'
                       : '换个源或稍后重试',
                   compact: true,
                 )
               else
                 EpisodeCardGrid(
-                  episodes: detail.episodes,
-                  meta: ref
+                  episodes: episodes,
+                  meta:
+                      ref
                           .watch(episodeMetaProvider(internalId))
-                          .asData?.value ??
+                          .asData
+                          ?.value ??
                       const {},
                   fallbackCover: detail.summary.cover,
                   // 只有"当前源缺播放地址、且没有别的路"才标注；能播/可自动找源不标
@@ -206,8 +317,7 @@ class _DetailBody extends ConsumerWidget {
                     }
                     return null;
                   },
-                  onPlay: (index) =>
-                      _playResolved(context, ref, detail, index),
+                  onPlay: (index) => _playResolved(context, ref, detail, index),
                 ),
               const SizedBox(height: AppSpacing.xl),
               _EnrichmentSection(internalId: internalId),
@@ -224,11 +334,15 @@ class _Header extends StatelessWidget {
     required this.detail,
     required this.onPlay,
     required this.favoriteButton,
+    required this.firstEpisode,
+    required this.findSource,
   });
 
   final AnimeDetail detail;
   final void Function(int episode)? onPlay;
   final Widget favoriteButton;
+  final int? firstEpisode;
+  final bool findSource;
 
   @override
   Widget build(BuildContext context) {
@@ -282,26 +396,37 @@ class _Header extends StatelessWidget {
                 runSpacing: AppSpacing.xs,
                 children: [
                   if ((detail.viewCount ?? 0) > 0)
-                    _Stat(icon: Icons.visibility_outlined, value: detail.viewCount!),
+                    _Stat(
+                      icon: Icons.visibility_outlined,
+                      value: detail.viewCount!,
+                    ),
                   if ((detail.followerCount ?? 0) > 0)
-                    _Stat(icon: Icons.favorite_border_rounded, value: detail.followerCount!),
+                    _Stat(
+                      icon: Icons.favorite_border_rounded,
+                      value: detail.followerCount!,
+                    ),
                   if ((detail.danmakuCount ?? 0) > 0)
-                    _Stat(icon: Icons.subtitles_outlined, value: detail.danmakuCount!),
+                    _Stat(
+                      icon: Icons.subtitles_outlined,
+                      value: detail.danmakuCount!,
+                    ),
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
               Wrap(
-                spacing:AppSpacing.md,runSpacing:AppSpacing.sm,
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.sm,
                 children: [
-                  FilledButton.icon(
-                    onPressed: detail.episodes.isEmpty
-                        ? null
-                        : () => onPlay?.call(detail.episodes.first.index),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(
-                      detail.episodes.isEmpty ? '暂无剧集' : '从第 ${detail.episodes.first.index} 集开始',
+                  if (findSource || firstEpisode != null)
+                    FilledButton.icon(
+                      onPressed: () => onPlay?.call(firstEpisode ?? 1),
+                      icon: Icon(
+                        findSource ? Icons.search : Icons.play_arrow_rounded,
+                      ),
+                      label: Text(
+                        findSource ? '查找并播放第 1 集' : '从第 $firstEpisode 集开始',
+                      ),
                     ),
-                  ),
                   favoriteButton,
                 ],
               ),
@@ -334,9 +459,14 @@ class _Pill extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 4),
-          Text(text,
-              style: TextStyle(
-                  color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(
+            text,
+            style: TextStyle(
+              color: color,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -363,7 +493,9 @@ class _Stat extends StatelessWidget {
   }
 
   static String _format(int value) {
-    if (value >= 100000000) return '${(value / 100000000).toStringAsFixed(1)} 亿';
+    if (value >= 100000000) {
+      return '${(value / 100000000).toStringAsFixed(1)} 亿';
+    }
     if (value >= 10000) return '${(value / 10000).toStringAsFixed(1)} 万';
     return '$value';
   }
@@ -457,6 +589,34 @@ class _FavoriteButton extends ConsumerWidget {
     }
     final source = detail.summary.source.key;
     final status = ref.watch(favoriteStatusProvider((source: source, id: id)));
+
+    // 预约后才收录时，保留原始追番身份。自动片名匹配不能替用户合并或删除收藏。
+    if (status == null &&
+        detail.summary.source == CatalogSource.cycani &&
+        ref.exists(weeklyProvider)) {
+      final catalogId = ref
+          .watch(weeklyProvider)
+          .asData
+          ?.value
+          .items
+          .where((s) => s.id == detail.summary.id)
+          .firstOrNull
+          ?.airing
+          ?.catalogId;
+      if (catalogId != null &&
+          ref.watch(
+                favoriteStatusProvider((source: 'anilist', id: catalogId)),
+              ) !=
+              null) {
+        return OutlinedButton.icon(
+          onPressed: () => context.push(
+            '/bangumi/${Uri.encodeComponent('anilist:$catalogId')}',
+          ),
+          icon: const Icon(Icons.bookmark_rounded),
+          label: const Text('管理资料页追番'),
+        );
+      }
+    }
 
     Future<void> setCategory(String value) async {
       final dao = ref.read(favoritesDaoProvider);

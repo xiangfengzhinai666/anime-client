@@ -39,7 +39,11 @@ class ShowLinkCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final text = link == null
-        ? (direct ? '自动匹配 B 站的分集封面和弹幕' : '播放时自动寻找同名番剧')
+        ? (direct
+              ? '自动匹配 B 站的分集封面和弹幕'
+              : current.source == CatalogSource.anilist
+              ? '可手动关联本站条目，按实际收录分集播放'
+              : '播放时自动寻找同名番剧')
         : '${link.catalog.source.label} 第 ${link.catalogEpisode} 集  ↔  ${link.play.source.label} 第 ${link.playEpisode} 集';
 
     Future<void> reset() async {
@@ -202,6 +206,11 @@ class _LinkDialogState extends ConsumerState<_LinkDialog> {
   }
 
   List<int> _numbers(AnimeDetail detail) {
+    if (detail.summary.source == CatalogSource.anilist) {
+      // 只用于对齐，集数未知时允许用户从第一集建立映射。
+      final count = (detail.summary.totalEpisodes ?? 1).clamp(1, 10000);
+      return List.generate(count, (i) => i + 1);
+    }
     final ids =
         detail.episodes
             .where((e) => e.index > 0)
@@ -485,7 +494,9 @@ class _LinkDialogState extends ConsumerState<_LinkDialog> {
                 DropdownMenuItem(
                   value: i,
                   child: Text(
-                    '第 $i 集  ·  ${titles[i]}',
+                    titles[i] == null
+                        ? '第 $i 集 · 对齐用'
+                        : '第 $i 集  ·  ${titles[i]}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

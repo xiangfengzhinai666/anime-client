@@ -25,6 +25,12 @@ String? airTime(AnimeSummary show) {
 List<AnimeSummary> onDay(Iterable<AnimeSummary> items, int day) =>
     items.where((s) => s.scheduled && s.broadcastDay == day).toList()
       ..sort((a, b) {
+        final first = a.airing?.next;
+        final second = b.airing?.next;
+        if (first != null && second != null && first != second) {
+          return first.compareTo(second);
+        }
+        if ((first == null) != (second == null)) return first == null ? 1 : -1;
         final byTime = (airTime(a) ?? '99:99').compareTo(airTime(b) ?? '99:99');
         return byTime != 0 ? byTime : a.title.compareTo(b.title);
       });

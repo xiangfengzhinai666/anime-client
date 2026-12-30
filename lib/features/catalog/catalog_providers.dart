@@ -117,7 +117,7 @@ final airingCalendarProvider = Provider<AiringCalendar?>((ref) {
 typedef WeekSnapshot = ({List<AnimeSummary> items, DateTime fetched, bool offline});
 
 final weeklyProvider = FutureProvider<WeekSnapshot>((ref) async {
-  const cacheKey = 'cycani.weekly.v2';
+  const cacheKey = 'airing.weekly.v3';
   final repo = ref.watch(catalogRepositoryProvider);
   final cache = ref.watch(catalogCacheDaoProvider);
   final calendar = ref.watch(airingCalendarProvider);
@@ -130,7 +130,7 @@ final weeklyProvider = FutureProvider<WeekSnapshot>((ref) async {
   ref.onDispose(timer.cancel);
   try {
     final mapping = await links;
-    final primary = repo.seasonNow(limit: 1000).then((p) => p.items);
+    final primary = Future.sync(() => repo.seasonNow(limit: 1000)).then((p) => p.items);
     final items = calendar == null ? await primary : await calendar.load(primary, mapping!);
     if (items.isEmpty) throw StateError('未获取到本周排期');
     final fetched = DateTime.now().toUtc();
