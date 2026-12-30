@@ -8,6 +8,7 @@ import '../../core/storage/app_database.dart';
 import '../../core/storage/daos.dart';
 import '../catalog/catalog_providers.dart';
 import '../catalog/data/catalog_models.dart';
+import '../catalog/data/airing_info.dart';
 import '../catalog/data/show_links.dart';
 
 DateTime shanghaiTime(DateTime now) =>
@@ -15,16 +16,30 @@ DateTime shanghaiTime(DateTime now) =>
 const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 String? airTime(AnimeSummary show) {
+  if (show.airing?.time != null) return show.airing!.time;
   final m = RegExp(r'(?:^|\D)([01]?\d|2[0-3]):([0-5]\d)')
       .firstMatch(show.status);
   return m == null ? null : '${m[1]!.padLeft(2, '0')}:${m[2]}';
 }
 
 List<AnimeSummary> onDay(Iterable<AnimeSummary> items, int day) =>
-    items.where((s) => s.broadcastDay == day).toList()..sort((a, b) {
-      final byTime = (airTime(a) ?? '99:99').compareTo(airTime(b) ?? '99:99');
-      return byTime != 0 ? byTime : a.title.compareTo(b.title);
-    });
+    items.where((s) => s.scheduled && s.broadcastDay == day).toList()
+      ..sort((a, b) {
+        final byTime = (airTime(a) ?? '99:99').compareTo(airTime(b) ?? '99:99');
+        return byTime != 0 ? byTime : a.title.compareTo(b.title);
+      });
+
+List<AnimeSummary> airingToday(Iterable<AnimeSummary> items, DateTime now) {
+  final today = beijing(now);
+  return onDay(items, today.weekday).where((show) {
+    final next = show.airing?.next;
+    if (next == null) return true;
+    final local = beijing(next);
+    return local.year == today.year &&
+        local.month == today.month &&
+        local.day == today.day;
+  }).toList();
+}
 
 /// 每部番仅用已上线、能拿到播放地址的集号，排期和总集数不参与计数。
 class CatchUp {
@@ -33,6 +48,16 @@ class CatchUp {
   final List<int> pending;
   final int? next;
   final bool unread;
+
+  // 老番归档或重新进入追番列表时保留待追，不把历史分集当作刚刚更新。
+  CatchUp forShow(AnimeSummary show, DateTime now) {
+    final airing = show.airing;
+    if (show.scheduled && show.broadcastDay != null ||
+        airing?.recent(now) == true) {
+      return this;
+    }
+    return CatchUp(released, pending, next, false);
+  }
 
   static CatchUp? calculate(
     AnimeDetail detail,
@@ -122,7 +147,9 @@ final _releases = FutureProvider.autoDispose.family<AnimeDetail?, String>((
   ref.onDispose(() => disposed = true);
   return ref.read(_queue).run(() async {
     if (disposed) return null;
-    final detail = await repo.detail(id, force: true);
+    // 已经离开站点周表的旧番可使用常规的详情缓存。
+    final current = week.items.any((show) => show.id == id);
+    final detail = await repo.detail(id, force: current);
     if (disposed || detail.summary.id != id || detail.episodes.isEmpty) {
       return null;
     }
@@ -154,6 +181,29 @@ final _watched = StreamProvider.autoDispose.family<List<HistoryEntry>, String>(
       .watchShow('cycani', int.parse(id.split(':').last)),
 );
 
+// 追番以本机收藏为准，换季后被站点移除的条目仍可继续补番。
+List<AnimeSummary> trackingItems(
+  List<AnimeSummary> items,
+  Map<String, FavoriteEntry> favorites,
+) {
+  final byId = {for (final item in items) item.id: item};
+  return [
+    for (final entry in favorites.entries)
+      if (entry.value.category == FavoriteCategory.watching.key &&
+          entry.key.startsWith('cycani:') &&
+          byId[entry.key]?.airing?.state != AiringState.upcoming)
+        byId[entry.key] ??
+            AnimeSummary(
+              source: CatalogSource.cycani,
+              sourceId: entry.key.split(':').last,
+              title: entry.value.title,
+              cover: entry.value.cover,
+              totalEpisodes: entry.value.totalEpisodes,
+              status: '已离开周表',
+            ),
+  ];
+}
+
 typedef UpdateList = ({
   Map<String, CatchUp> shows,
   int loading,
@@ -167,14 +217,16 @@ final updatesProvider = Provider.autoDispose<UpdateList>((ref) {
   final shows = <String, CatchUp>{};
   var loading = 0;
   var unavailable = 0;
-  for (final show in week?.items ?? const <AnimeSummary>[]) {
+  for (final show
+      in week == null || week.offline
+          ? const <AnimeSummary>[]
+          : trackingItems(week.items, favorites)) {
     final id = show.id;
     final entry = favorites[id];
     if (entry == null ||
         entry.category != FavoriteCategory.watching.key ||
         show.source != CatalogSource.cycani ||
-        int.tryParse(show.sourceId) == null ||
-        week!.offline) {
+        int.tryParse(show.sourceId) == null) {
       continue;
     }
     final releases = ref.watch(_releases(id));
@@ -196,7 +248,7 @@ final updatesProvider = Provider.autoDispose<UpdateList>((ref) {
     if (progress == null) {
       unavailable++;
     } else {
-      shows[id] = progress;
+      shows[id] = progress.forShow(show, DateTime.now());
     }
   }
   return (shows: shows, loading: loading, unavailable: unavailable);

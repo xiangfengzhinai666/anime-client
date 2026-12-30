@@ -197,6 +197,7 @@ class CycaniCatalog {
       year: _int(raw['year']),
       totalEpisodes: _int(raw['total']),
       score: _double(raw['score']),
+      siteEpisode: int.tryParse(RegExp(r'^(\d+)\|周').firstMatch('${raw['remarks'] ?? ''}')?.group(1) ?? ''),
       status: _prettyRemarks('${raw['remarks'] ?? ''}'),
       tags: tags.take(8).toList(),
     );
@@ -275,8 +276,7 @@ class CycaniCatalog {
       final pager = _map(data['pager']);
       final total = _int(pager['total']);
       if (total != null && total > 0) return total;
-      final list = data['list'];
-      if (list is List && list.isNotEmpty) return list.length;
+      // 这里只请求一条，缺失分页总数时不能据此推断只收录了一集。
     } catch (_) {
       // 拿不到就算了，卡片退化为显示"总集数"
     }

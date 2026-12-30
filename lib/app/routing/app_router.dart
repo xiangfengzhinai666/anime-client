@@ -43,7 +43,7 @@ GoRouter buildRouter({int initialTab = 0}) {
         path: '/weekly',
         name: 'weekly',
         builder: (context, state) => WeeklyPage(
-          pending: state.uri.queryParameters['view'] == 'pending',
+          view: state.uri.queryParameters['view'],
         ),
       ),
       GoRoute(

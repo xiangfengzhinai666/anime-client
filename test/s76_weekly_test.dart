@@ -318,10 +318,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      expect(find.text('全部 17'), findsOneWidget);
+      expect(find.text('连载 17'), findsOneWidget);
       await tester.tap(find.byType(BackButton).last);
       await tester.pumpAndSettle();
-      expect(find.text('全部 17'), findsNothing);
+      expect(find.text('连载 17'), findsNothing);
       expect(find.text(name), findsWidgets);
     }
     await shutdownApp(tester);

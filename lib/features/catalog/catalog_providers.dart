@@ -9,6 +9,7 @@ import '../../core/images/cover_cache.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/daos.dart';
 import 'data/anilist_catalog.dart';
+import 'data/airing_calendar.dart';
 import 'data/bili_catalog.dart';
 import 'data/bili_episode_matcher.dart';
 import 'data/bili_wbi.dart';
@@ -107,13 +108,20 @@ final diskImageCacheProvider = Provider<CoverCache>((ref) {
   );
 });
 
+final airingCalendarProvider = Provider<AiringCalendar?>((ref) {
+  if (ref.watch(catalogRepositoryProvider) is! CatalogRepositoryImpl) return null;
+  return AiringCalendar(ref.watch(apiClientProvider), ref.watch(catalogCacheDaoProvider));
+});
+
 /// 首页和周表共用请求，只有首页截取前 12 部。
 typedef WeekSnapshot = ({List<AnimeSummary> items, DateTime fetched, bool offline});
 
 final weeklyProvider = FutureProvider<WeekSnapshot>((ref) async {
-  const cacheKey = 'cycani.weekly.v1';
+  const cacheKey = 'cycani.weekly.v2';
   final repo = ref.watch(catalogRepositoryProvider);
   final cache = ref.watch(catalogCacheDaoProvider);
+  final calendar = ref.watch(airingCalendarProvider);
+  final links = calendar == null ? null : ref.watch(showLinksProvider.future);
   final now = DateTime.now().toUtc().add(const Duration(hours: 8));
   final midnight = DateTime.utc(now.year, now.month, now.day + 1);
   final untilMidnight = midnight.difference(now);
@@ -121,18 +129,20 @@ final weeklyProvider = FutureProvider<WeekSnapshot>((ref) async {
   final timer = Timer(untilMidnight < interval ? untilMidnight : interval, ref.invalidateSelf);
   ref.onDispose(timer.cancel);
   try {
-    final page = await repo.seasonNow(limit: 1000);
-    if (page.items.isEmpty) throw StateError('未获取到本周排期');
+    final mapping = await links;
+    final primary = repo.seasonNow(limit: 1000).then((p) => p.items);
+    final items = calendar == null ? await primary : await calendar.load(primary, mapping!);
+    if (items.isEmpty) throw StateError('未获取到本周排期');
     final fetched = DateTime.now().toUtc();
     try {
       await cache.put(cacheKey, {
         'fetched': fetched.toIso8601String(),
-        'items': page.items.map((item) => item.toJson()).toList(),
+        'items': items.map((item) => item.toJson()).toList(),
       });
     } catch (_) {
       // 缓存写入失败不阻塞本次结果。
     }
-    return (items: page.items, fetched: fetched, offline: false);
+    return (items: items, fetched: fetched, offline: false);
   } catch (_) {
     final saved = await cache.get(cacheKey, ttl: const Duration(days: 7));
     if (saved == null) rethrow;
@@ -144,8 +154,9 @@ final weeklyProvider = FutureProvider<WeekSnapshot>((ref) async {
 
 final homeSeasonProvider = FutureProvider<CatalogPage>((ref) async {
   final week = await ref.watch(weeklyProvider.future);
-  return CatalogPage(items: week.items.take(12).toList(), page: 1,
-    hasMore: week.items.length > 12, source: CatalogSource.cycani);
+  final ongoing = week.items.where((e) => e.scheduled).toList();
+  return CatalogPage(items: ongoing.take(12).toList(), page: 1,
+    hasMore: ongoing.length > 12, source: CatalogSource.cycani);
 });
 
 /// 首页：热门推荐（按追番人数，含连载）。

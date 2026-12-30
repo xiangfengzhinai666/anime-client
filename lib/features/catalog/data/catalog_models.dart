@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'airing_info.dart';
+
 /// 元数据来源。
 enum CatalogSource {
   bili('bili', 'B站'),
@@ -35,6 +37,8 @@ class AnimeSummary {
     this.tags = const [],
     this.pubDate = '',
     this.broadcastDay,
+    this.airing,
+    this.siteEpisode,
   });
 
   final CatalogSource source;
@@ -49,8 +53,19 @@ class AnimeSummary {
   final List<String> tags;
   final String pubDate;
 
-  /// 周一至周日分别为 1–7。只以站点给出的排期分组为准。
+  /// 周一至周日分别为 1–7。优先使用下次放送对应的北京时间。
   final int? broadcastDay;
+  final AiringInfo? airing;
+  final int? siteEpisode;
+  bool get scheduled => airing == null || airing!.state == AiringState.ongoing;
+
+
+  AnimeSummary withAiring(AiringInfo info, {int? day}) => AnimeSummary(
+    source: source, sourceId: sourceId, title: title, subtitle: subtitle, siteEpisode: siteEpisode,
+    cover: cover, year: year, totalEpisodes: totalEpisodes, score: score,
+    status: status, tags: tags, pubDate: pubDate,
+    broadcastDay: day ?? broadcastDay, airing: info,
+  );
 
   /// 跨源唯一 ID：`bili:46089` / `anilist:154587`。
   String get id => '${source.key}:$sourceId';
@@ -67,6 +82,8 @@ class AnimeSummary {
         'status': status,
         'tags': tags,
         'pubDate': pubDate,
+        if (siteEpisode != null) 'siteEpisode': siteEpisode,
+        if (airing != null) 'airing': airing!.toJson(),
         if (broadcastDay != null) 'broadcastDay': broadcastDay,
       };
 
@@ -81,6 +98,8 @@ class AnimeSummary {
         score: (json['score'] as num?)?.toDouble(),
         status: '${json['status'] ?? ''}',
         tags: (json['tags'] as List?)?.map((e) => '$e').toList() ?? const [],
+        siteEpisode: json['siteEpisode'] as int?,
+        airing: json['airing'] is Map<String,dynamic> ? AiringInfo.fromJson(json['airing']) : null,
         broadcastDay: json['broadcastDay'] as int?,
         pubDate: '${json['pubDate'] ?? ''}',
       );

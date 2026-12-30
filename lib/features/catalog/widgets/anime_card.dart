@@ -94,13 +94,14 @@ class AnimeCard extends ConsumerWidget {
   /// 次元城的条目可以拿到"已更新集数"，显示「更新至 N 话」。
   int? _progress(WidgetRef ref) {
     if (anime.source != CatalogSource.cycani) return null;
+    if (anime.siteEpisode != null) return anime.siteEpisode;
     return ref.watch(animeProgressProvider(anime.id)).valueOrNull;
   }
 
   static String _meta(AnimeSummary anime, int? progress) {
     if (progress != null && progress > 0) {
       final year = anime.year == null ? '' : '${anime.year} · ';
-      return '$year更新至 $progress 话';
+      return anime.airing==null ? '$year更新至 $progress 话' : '本站第 $progress 集';
     }
     // status 里已经带集数（"全26话"/"更新至第8集"）时，不再重复显示总集数
     final statusHasEpisodes = anime.status.contains('话');

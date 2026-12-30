@@ -7,6 +7,7 @@ import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/empty_state.dart';
 import '../catalog/catalog_providers.dart';
 import '../catalog/data/catalog_models.dart';
+import '../catalog/data/airing_info.dart';
 import '../catalog/widgets/cover_image.dart';
 import 'weekly_updates.dart';
 
@@ -29,18 +30,30 @@ class WeeklyButton extends ConsumerWidget {
   }
 }
 
-enum _Filter { all, followed, pending }
+enum _Filter {
+  all,
+  followed,
+  pending,
+  recent,
+  ended,
+  upcoming,
+  paused,
+  uncertain,
+}
 
 class WeeklyPage extends ConsumerStatefulWidget {
-  const WeeklyPage({super.key, this.pending = false});
-  final bool pending;
+  const WeeklyPage({super.key, this.view});
+  final String? view;
   @override
   ConsumerState<WeeklyPage> createState() => _WeeklyPageState();
 }
 
 class _WeeklyPageState extends ConsumerState<WeeklyPage> {
   int? _selected;
-  late _Filter _filter = widget.pending ? _Filter.pending : _Filter.all;
+  late _Filter _filter = _Filter.values.firstWhere(
+    (f) => f.name == widget.view,
+    orElse: () => _Filter.all,
+  );
 
   Future<void> _read(Map<String, CatchUp> entries) async {
     final dao = ref.read(settingsDaoProvider);
@@ -122,11 +135,14 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
     bool hasPending(AnimeSummary show) =>
         updates.shows[show.id]?.pending.isNotEmpty ?? false;
     final backlog = _filter == _Filter.pending;
-    final catalog = week.items.where(
-      (s) => _filter == _Filter.all || followed(s),
+    final calendar = _filter == _Filter.all || _filter == _Filter.followed;
+    final active = week.items.where((s) => s.scheduled);
+    final catalog = active.where(
+      (s) => _filter != _Filter.followed || followed(s),
     );
-    final items = backlog
-        ? (week.items.where(hasPending).toList()..sort((a, b) {
+    final pending =
+        trackingItems(week.items, favorites).where(hasPending).toList()
+          ..sort((a, b) {
             final first = updates.shows[a.id]!.unread;
             final second = updates.shows[b.id]!.unread;
             return first == second
@@ -134,8 +150,44 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
                 : first
                 ? -1
                 : 1;
-          }))
-        : onDay(catalog, day);
+          });
+    List<AnimeSummary> group(AiringState state) =>
+        week.items.where((s) => s.airing?.state == state).toList();
+    final ended = group(AiringState.ended)
+      ..sort(
+        (a, b) => (b.airing?.ended?.millisecondsSinceEpoch ?? 0).compareTo(
+          a.airing?.ended?.millisecondsSinceEpoch ?? 0,
+        ),
+      );
+    final recent = ended
+        .where((s) => s.airing!.recent(DateTime.now()))
+        .toList();
+    final soon = group(AiringState.upcoming)
+      ..sort(
+        (a, b) => (a.airing?.start?.millisecondsSinceEpoch ?? 0).compareTo(
+          b.airing?.start?.millisecondsSinceEpoch ?? 0,
+        ),
+      );
+    final paused = group(AiringState.paused);
+    final unsure = group(AiringState.uncertain);
+    final items = switch (_filter) {
+      _Filter.all || _Filter.followed => onDay(catalog, day),
+      _Filter.pending => pending,
+      _Filter.recent => recent,
+      _Filter.ended => ended,
+      _Filter.upcoming => soon,
+      _Filter.paused => paused,
+      _Filter.uncertain => unsure,
+    };
+    final hint = switch (_filter) {
+      _Filter.pending => '我的在看 · 观看达到 90% 算看完，已读只清除提醒',
+      _Filter.recent => '最近 14 天完结 · 按放送结束日期排序',
+      _Filter.ended => '本期目录里已确认完结的番剧 · 更多往季作品可在索引查看',
+      _Filter.upcoming => '未来 90 天 · AniList 预计开播日期，可在详情加入想看',
+      _Filter.paused => '暂停播出或距离下次放送还有两周以上',
+      _Filter.uncertain => '资料不足或匹配存在歧义，暂不计入连载排期',
+      _ => '${dayNames[day - 1]}排期 · 北京时间，放送与本站收录可能不同',
+    };
     final fetched = shanghaiTime(week.fetched);
     final stamp =
         '${fetched.month}/${fetched.day} ${fetched.hour.toString().padLeft(2, "0")}:${fetched.minute.toString().padLeft(2, "0")}';
@@ -151,12 +203,17 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
               ChoiceChip(
                 showCheckmark: false,
                 label: Text(switch (mode) {
-                  _Filter.all => '全部 ${week.items.length}',
+                  _Filter.all => '连载 ${active.length}',
+                  _Filter.recent => '近期完结 ${recent.length}',
+                  _Filter.ended => '已完结 ${ended.length}',
+                  _Filter.upcoming => '即将开播 ${soon.length}',
+                  _Filter.paused => '暂停 ${paused.length}',
+                  _Filter.uncertain => '待核实 ${unsure.length}',
                   _Filter.followed => '只看追番',
                   _Filter.pending =>
                     updates.loading > 0 && updates.shows.isEmpty
                         ? '待追 · 核对中'
-                        : '待追 ${week.items.where(hasPending).length}',
+                        : '待追 ${pending.length}',
                 }),
                 onSelected: (_) => setState(() => _filter = mode),
                 selected: _filter == mode,
@@ -170,7 +227,7 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
           ],
         ),
         const SizedBox(height: 12),
-        if (!backlog)
+        if (calendar)
           Row(
             children: [
               for (int d = 1; d <= 7; d++)
@@ -223,9 +280,7 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
           child: Text(
             week.offline
                 ? '离线周表 · $stamp 缓存，联网后刷新待追进度'
-                : backlog
-                ? '本周在看 · 观看达到 90% 算看完，已读只清除提醒'
-                : '${dayNames[day - 1]}排期 · 北京时间，以实际上线为准   /   $stamp 刷新',
+                : '$hint   /   $stamp 刷新',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: week.offline ? scheme.error : scheme.onSurfaceVariant,
             ),
@@ -258,13 +313,15 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
                                 : updates.unavailable > 0
                                 ? '部分进度暂不可用'
                                 : updates.shows.isEmpty
-                                ? '周表里还没有在看的番'
-                                : '已追上本周连载'
+                                ? '还没有可核对分集的在看条目'
+                                : '已追上本站收录进度'
+                          : !calendar
+                          ? '这个分类暂无条目'
                           : _filter == _Filter.all
                           ? '这天暂无排期'
                           : '这天没有追番安排',
                       description: !backlog
-                          ? '试试其他日期或切换筛选。'
+                          ? '可以切换筛选，或稍后刷新。'
                           : week.offline
                           ? '可切回全部查看缓存排期。'
                           : updates.loading > 0
@@ -272,7 +329,7 @@ class _WeeklyPageState extends ConsumerState<WeeklyPage> {
                           : updates.unavailable > 0
                           ? '请稍后刷新重试。'
                           : updates.shows.isEmpty
-                          ? '将周表里的番剧加入「在看」，就能在这里接着看。'
+                          ? '将次元城的番剧加入「在看」，或在详情中手动匹配播放源。'
                           : '有新集上线时，首页和追番页会显示提醒。',
                     ),
                   ),
@@ -328,6 +385,21 @@ class _ShowTile extends StatelessWidget {
     final data = progress;
     final day = show.broadcastDay;
     final time = airTime(show);
+    final airing = show.airing;
+    final heading = airing != null && (!show.scheduled || airing.time != null)
+        ? airing.label
+        : day == null
+        ? '我的在看'
+        : '${dayNames[day - 1]}  ${time ?? "时间待定"}';
+    final site = data?.released.last ?? show.siteEpisode;
+    final total = airing?.total ?? show.totalEpisodes;
+    final subtitle = [
+      if (site != null) '本站第 $site 集',
+      if (data != null)
+        data.pending.isEmpty ? '已追平' : '待追 ${data.pending.length} 集',
+      if (data == null && (total ?? 0) > 0) '共 $total 集',
+      if (airing?.state == AiringState.upcoming && site == null) '预计开播',
+    ].join(' · ');
     final next = data?.next;
     void detail() => context.push('/bangumi/${Uri.encodeComponent(show.id)}');
     return Material(
@@ -354,12 +426,15 @@ class _ShowTile extends StatelessWidget {
                             child: Badge(backgroundColor: colors.error),
                           ),
                         Expanded(
-                          child: Text(
-                            '${day == null ? "" : dayNames[day - 1]}  ${time ?? "时间待定"}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.primary,
+                          child: Tooltip(
+                            message: airing?.evidence ?? '站点排期',
+                            child: Text(
+                              heading,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.primary,
+                              ),
                             ),
                           ),
                         ),
@@ -382,12 +457,7 @@ class _ShowTile extends StatelessWidget {
                     ),
                     const Spacer(),
                     Text(
-                      data == null
-                          ? (show.totalEpisodes == null ||
-                                    show.totalEpisodes == 0
-                                ? '暂无总集数'
-                                : '共 ${show.totalEpisodes} 集')
-                          : '更新至 ${data.released.last} 集 · ${next == null ? "已追平" : "待追 ${data.pending.length} 集"}',
+                      subtitle.isEmpty ? '收录进度待确认' : subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
