@@ -23,6 +23,8 @@ import 'arrow_key_gesture.dart';
 import 'data/line_session.dart';
 import 'data/play_models.dart';
 import 'play_providers.dart';
+import '../catalog/data/guest_catalog.dart';
+import '../catalog/widgets/guest_results.dart';
 import 'widgets/cycani_login_dialog.dart';
 
 /// 播放页。
@@ -95,6 +97,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   List<PlayLine> _lines = const [];
   String _sectionId = '';
   int _lineIndex = 0;
+  AnimeSummary? _guestSummary;
   bool _needsLogin = false;
   bool _showDanmakuPanel = false;
   bool _completed = false;
@@ -214,6 +217,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     setState(() {
       _error = null;
       _ready = false;
+      _guestSummary = null;
       _needsLogin = false;
       _lines = const [];
       _session = null;
@@ -235,6 +239,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       final internalId = widget.internalId ?? '';
       final raw = await ref.read(animeDetailProvider(internalId).future);
       if (!mounted) return;
+      _guestSummary = raw.summary;
       final plan = await ref.read(mediaPlanProvider(internalId).future);
       if (!mounted) return;
       final detail = plan.numbers.isEmpty && plan.builtinEnabled ? raw : AnimeDetail(
@@ -628,6 +633,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
                   if (_error != null) _ErrorPanel(
                     title: _errorTitle,
                     message: _error!,
+                    guest: _guestSummary == null ? null : guestMatch(ref, _guestSummary!),
                     needsLogin: _needsLogin,
                     onRetry: _load,
                     onLogin: _openLogin,
@@ -1089,6 +1095,7 @@ class _ErrorPanel extends StatelessWidget {
   const _ErrorPanel({
     required this.title,
     required this.message,
+    required this.guest,
     required this.needsLogin,
     required this.onRetry,
     required this.onLogin,
@@ -1097,6 +1104,7 @@ class _ErrorPanel extends StatelessWidget {
 
   final String title;
   final String message;
+  final GuestShow? guest;
   final bool needsLogin;
   final VoidCallback onRetry;
   final VoidCallback onLogin;
@@ -1109,40 +1117,54 @@ class _ErrorPanel extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                needsLogin ? Icons.lock_outline_rounded : Icons.error_outline,
-                color: Colors.white70,
-                size: 40,
-              ),
-              const SizedBox(height: 12),
-              Text(title,
-                  style: const TextStyle(color: Colors.white, fontSize: 18)),
-              const SizedBox(height: 8),
-              Flexible(child: SingleChildScrollView(child: Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white60, fontSize: 13),
-              ))),
-              const SizedBox(height: 20),
-              Wrap(
-                spacing: 12,
-                children: [
-                  if (needsLogin)
-                    FilledButton(
-                      onPressed: onLogin,
-                      child: const Text('登录次元城'),
-                    ),
-                  FilledButton.tonal(
-                    onPressed: onRetry,
-                    child: const Text('重试'),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  needsLogin ? Icons.lock_outline_rounded : Icons.error_outline,
+                  color: Colors.white70,
+                  size: 40,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  style: const TextStyle(color: Colors.white, fontSize: 18),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white60, fontSize: 13),
+                ),
+                const SizedBox(height: 20),
+                if (guest != null) ...[
+                  const Text(
+                    '试试游客片单 · 浏览器选集',
+                    style: TextStyle(color: Colors.white),
                   ),
-                  TextButton(onPressed: onBack, child: const Text('返回')),
+                  const SizedBox(height: 8),
+                  GuestButtons(show: guest!),
+                  const SizedBox(height: 12),
                 ],
-              ),
-            ],
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    if (needsLogin)
+                      FilledButton(
+                        onPressed: onLogin,
+                        child: const Text('登录次元城'),
+                      ),
+                    FilledButton.tonal(
+                      onPressed: onRetry,
+                      child: const Text('重试'),
+                    ),
+                    TextButton(onPressed: onBack, child: const Text('返回')),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

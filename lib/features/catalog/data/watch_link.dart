@@ -13,6 +13,7 @@ class WatchLink {
     'netflix.com': ('Netflix', ['title/', 'watch/']),
     'hulu.com': ('Hulu', ['series/', 'watch/']),
     'primevideo.com': ('Prime Video', ['detail/']),
+    'abema.tv': ('ABEMA', ['video/title/']),
     'youtube.com': ('YouTube', ['playlist', 'watch']),
     'hidive.com': ('HIDIVE', ['season/', 'tv/', 'video/']),
     'iq.com': ('爱奇艺国际版', ['album/', 'play/']),
@@ -47,6 +48,11 @@ class WatchLink {
     }
     if (host == 'bilibili.com' &&
         !RegExp(r'^bangumi/play/(?:ep|ss)[1-9]\d*$').hasMatch(path)) {
+      return null;
+    }
+    if (host == 'abema.tv' &&
+        (u.host != host ||
+            !RegExp(r'^/video/title/[0-9]+-[0-9]+$').hasMatch(u.path))) {
       return null;
     }
     if (host == 'youtube.com') {

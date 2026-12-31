@@ -9,6 +9,7 @@ import 'package:win32/win32.dart' as win;
 import '../../../app/providers/app_providers.dart';
 import '../catalog_providers.dart';
 import '../data/catalog_models.dart';
+import '../data/guest_catalog.dart';
 import '../data/watch_link.dart';
 
 final openWatchLinkProvider = Provider<bool Function(WatchLink)>(
@@ -38,9 +39,16 @@ class WatchPlatforms extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hidden =
+        guestMatch(
+          ref,
+          detail.summary,
+        )?.options.map((o) => o.link.uri).toSet() ??
+        const <Uri>{};
     final groups = <String, List<WatchLink>>{};
     void collect(AnimeDetail data) {
       for (final link in data.watchLinks) {
+        if (hidden.contains(link.uri)) continue;
         (groups[link.site] ??= []).add(link);
       }
     }
@@ -56,6 +64,15 @@ class WatchPlatforms extends ConsumerWidget {
       }
     }
     if (groups.isEmpty) return const SizedBox.shrink();
+    final ordered = groups.entries.toList();
+    if (ref.watch(guestFirstProvider).valueOrNull != false) {
+      int priority(String label) => switch (label) {
+        'YouTube' || 'ABEMA' => 0,
+        'B站' || 'Bilibili TV' => 1,
+        _ => 2,
+      };
+      ordered.sort((a, b) => priority(a.key).compareTo(priority(b.key)));
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
@@ -72,7 +89,7 @@ class WatchPlatforms extends ConsumerWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final entry in groups.entries)
+              for (final entry in ordered)
                 OutlinedButton.icon(
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
                   label: Text(entry.key),
@@ -82,7 +99,7 @@ class WatchPlatforms extends ConsumerWidget {
                         (a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0),
                       );
                     if (list.length == 1 && list.single.episode == null) {
-                      _open(context, ref, list.single);
+                      openWatchPage(context, ref, list.single);
                       return;
                     }
                     showDialog<void>(
@@ -111,7 +128,7 @@ class WatchPlatforms extends ConsumerWidget {
                                 ),
                                 onPressed: () {
                                   Navigator.pop(ctx);
-                                  _open(context, ref, link);
+                                  openWatchPage(context, ref, link);
                                 },
                                 child: Text(
                                   link.episode == null
@@ -138,20 +155,20 @@ class WatchPlatforms extends ConsumerWidget {
       ),
     );
   }
+}
 
-  void _open(BuildContext context, WidgetRef ref, WatchLink link) {
-    try {
-      if (ref.read(openWatchLinkProvider)(link)) return;
-    } catch (_) {}
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('无法打开默认浏览器'),
-        action: SnackBarAction(
-          label: '复制链接',
-          onPressed: () =>
-              Clipboard.setData(ClipboardData(text: link.uri.toString())),
-        ),
+void openWatchPage(BuildContext context, WidgetRef ref, WatchLink link) {
+  try {
+    if (ref.read(openWatchLinkProvider)(link)) return;
+  } catch (_) {}
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: const Text('无法打开默认浏览器'),
+      action: SnackBarAction(
+        label: '复制链接',
+        onPressed: () =>
+            Clipboard.setData(ClipboardData(text: link.uri.toString())),
       ),
-    );
-  }
+    ),
+  );
 }

@@ -10,6 +10,7 @@ import '../../app/widgets/section_header.dart';
 import '../catalog/catalog_providers.dart';
 import '../catalog/data/catalog_models.dart';
 import '../catalog/widgets/paged_grid_view.dart';
+import '../catalog/widgets/guest_results.dart';
 
 /// 综合结果按番剧合并，切换来源可查看单个平台的版本。
 class SearchPage extends ConsumerStatefulWidget {
@@ -33,6 +34,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   final List<String> _recent = <String>[];
   String _keyword = '';
   CatalogSource? _source;
+  bool _guestOnly = false;
 
   @override
   void initState() {
@@ -85,7 +87,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     return PageScaffold(
       title: '搜索',
-      subtitle: '综合搜索会合并同一部番剧。选定来源可查看该平台的版本。',
+      subtitle: '游客片单可直接查找公开播放页。综合搜索会合并同一部番剧。',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -115,19 +117,33 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             spacing: 8,
             runSpacing: 6,
             children: [
+              ChoiceChip(
+                avatar: const Icon(Icons.no_accounts_outlined, size: 17),
+                label: const Text('游客片单'),
+                selected: _guestOnly,
+                onSelected: (_) => setState(() {
+                  _guestOnly = !_guestOnly;
+                  _source = null;
+                }),
+              ),
               for (final option in <CatalogSource?>[
                 null,
                 ...repo.searchSources,
               ])
                 ChoiceChip(
                   label: Text(option?.label ?? '综合'),
-                  selected: source == option,
-                  onSelected: (_) => setState(() => _source = option),
+                  selected: !_guestOnly && source == option,
+                  onSelected: (_) => setState(() {
+                    _guestOnly = false;
+                    _source = option;
+                  }),
                 ),
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
-          if (_keyword.isEmpty) ...[
+          if (_guestOnly)
+            GuestResults(key: ValueKey(keyword), keyword: keyword, only: true)
+          else if (_keyword.isEmpty) ...[
             if (_recent.isNotEmpty) ...[
               SectionHeader(
                 title: '最近搜索',
@@ -169,6 +185,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               compact: true,
             ),
           ] else ...[
+            if (source == null)
+              GuestResults(key: ValueKey(keyword), keyword: keyword),
             SectionHeader(
               title: '「$_keyword」的结果',
               description: source?.label ?? '综合去重',

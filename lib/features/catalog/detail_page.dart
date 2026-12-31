@@ -12,6 +12,8 @@ import 'data/catalog_models.dart';
 import '../play/play_providers.dart';
 import 'widgets/show_link_card.dart';
 import 'widgets/watch_platforms.dart';
+import 'widgets/guest_results.dart';
+import 'data/guest_catalog.dart';
 import 'widgets/cover_image.dart';
 import 'widgets/episode_card_grid.dart';
 
@@ -202,6 +204,7 @@ class _DetailBody extends ConsumerWidget {
     final metadata = summary.source == CatalogSource.anilist;
     final preview =
         metadata && (summary.status == '未播出' || summary.status == '已取消');
+    final guest = preview ? null : guestMatch(ref, summary);
     final link = ref.watch(currentLinksProvider).fromCatalog(summary.id);
     final attached = link == null || preview
         ? null
@@ -276,6 +279,12 @@ class _DetailBody extends ConsumerWidget {
             children: [
               _Header(
                 detail: detail,
+                guest: guest,
+                loginRequired:
+                    direct &&
+                    episodes.isNotEmpty &&
+                    !libraryEpisodes.containsKey(episodes.first.index) &&
+                    ref.watch(cycaniSessionProvider) == null,
                 favoriteButton: _FavoriteButton(detail: detail),
                 firstEpisode: episodes.firstOrNull?.index,
                 findSource:
@@ -379,6 +388,8 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.detail,
     required this.onPlay,
+    required this.guest,
+    required this.loginRequired,
     required this.favoriteButton,
     required this.firstEpisode,
     required this.findSource,
@@ -386,6 +397,8 @@ class _Header extends StatelessWidget {
 
   final AnimeDetail detail;
   final void Function(int episode)? onPlay;
+  final GuestShow? guest;
+  final bool loginRequired;
   final Widget favoriteButton;
   final int? firstEpisode;
   final bool findSource;
@@ -460,11 +473,25 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
+              if (guest != null) ...[
+                Text('免登录优先 · 候选片单', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(guestHint, style: theme.textTheme.bodySmall),
+                const SizedBox(height: 8),
+                GuestButtons(show: guest!),
+                const SizedBox(height: 12),
+              ],
               Wrap(
                 spacing: AppSpacing.md,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  if (findSource || firstEpisode != null)
+                  if (loginRequired)
+                    OutlinedButton.icon(
+                      onPressed: () => onPlay?.call(firstEpisode ?? 1),
+                      icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                      label: const Text('次元城 · 需登录'),
+                    )
+                  else if (findSource || firstEpisode != null)
                     FilledButton.icon(
                       onPressed: () => onPlay?.call(firstEpisode ?? 1),
                       icon: Icon(

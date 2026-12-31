@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers/app_providers.dart';
 import '../play/data/media_libraries.dart';
 import '../play/play_providers.dart';
+import '../catalog/data/guest_catalog.dart';
 
 class MediaSourcesPage extends ConsumerStatefulWidget {
   const MediaSourcesPage({super.key});
@@ -194,7 +195,32 @@ class _SourcesState extends ConsumerState<MediaSourcesPage> {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  Text('播放顺序', style: Theme.of(context).textTheme.titleLarge),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('免登录优先'),
+                    subtitle: const Text(
+                      '综合搜索、详情和播放失败时，优先展示游客片单。浏览器打开，不改变下方客户端内的线路顺序。',
+                    ),
+                    value: ref.watch(guestFirstProvider).valueOrNull ?? true,
+                    onChanged: (on) async {
+                      try {
+                        await ref
+                            .read(settingsDaoProvider)
+                            .set(guestFirstKey, on ? 'on' : 'off');
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('偏好保存失败，请重试')),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                  const Divider(height: 28),
+                  Text(
+                    '客户端内播放顺序',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                   const SizedBox(height: 8),
                   const Text('从上到下尝试已启用的来源，播放失败时自动换线。检测目录响应时间，不能反映视频带宽或登录状态。'),
                   const SizedBox(height: 8),

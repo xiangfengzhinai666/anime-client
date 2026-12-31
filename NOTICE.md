@@ -19,3 +19,10 @@
   （尤其是 libmpv 的 GPL/LGPL 条款：需要提供对应源码或指向上游的获取方式）。
 - 本项目为个人学习用途，不提供任何内容服务；所有番剧、弹幕数据均来自第三方公开接口，
   与项目作者无关。
+
+## 游客片单数据
+
+[bangumi-data](https://github.com/bangumi-data/bangumi-data) 0.3.242，
+由 bangumi-data 贡献者提供，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用。
+本项目筛选、去重并重新排列了标题、日期和平台编号，生成 assets/guest.json。
+原许可适用于该数据。平台和原作者未为本项目背书。片单不含视频文件。
