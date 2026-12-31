@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'airing_info.dart';
+import 'watch_link.dart';
 
 /// 元数据来源。
 enum CatalogSource {
@@ -206,6 +207,7 @@ class AnimeDetail {
     required this.summary,
     this.synopsis = '',
     this.episodes = const [],
+    this.watchLinks = const [],
     this.originalTitle = '',
     this.areas = const [],
     this.characters = const [],
@@ -218,6 +220,7 @@ class AnimeDetail {
   final AnimeSummary summary;
   final String synopsis;
   final List<AnimeEpisode> episodes;
+  final List<WatchLink> watchLinks;
   final String originalTitle;
   final List<String> areas;
   final List<AnimeCharacter> characters;
@@ -229,6 +232,7 @@ class AnimeDetail {
   Map<String, dynamic> toJson() => {
         'summary': summary.toJson(),
         'synopsis': synopsis,
+        'watchLinks': watchLinks.map((e) => e.toJson()).toList(),
         'episodes': episodes.map((e) => e.toJson()).toList(),
         'originalTitle': originalTitle,
         'areas': areas,
@@ -243,6 +247,7 @@ class AnimeDetail {
         summary: AnimeSummary.fromJson(
             (json['summary'] as Map).cast<String, dynamic>()),
         synopsis: '${json['synopsis'] ?? ''}',
+        watchLinks: WatchLink.fromCache(json['watchLinks']),
         episodes: (json['episodes'] as List? ?? const [])
             .map((e) => AnimeEpisode.fromJson((e as Map).cast<String, dynamic>()))
             .toList(),

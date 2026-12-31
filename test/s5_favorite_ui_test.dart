@@ -13,7 +13,10 @@ void main() {
     await bootApp(tester, db);
 
     // 进详情页
-    await tester.tap(find.text('葬送的芙莉莲').first);
+    final title = find.text('葬送的芙莉莲').first;
+    await tester.ensureVisible(title);
+    await tester.pump();
+    await tester.tap(title);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 

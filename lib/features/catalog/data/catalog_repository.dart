@@ -263,8 +263,10 @@ class CatalogRepositoryImpl implements CatalogRepository {
           final staleBili = detail.summary.source == CatalogSource.bili &&
               detail.episodes.isNotEmpty &&
               detail.episodes.every((e) => e.pubDate.isEmpty);
-          if (!staleCycani && !staleBili) return detail;
-          logger.debug('catalog', '缓存缺少 sectionId，重新拉取 $internalId');
+          final oldLinks = detail.summary.source != CatalogSource.cycani &&
+              !cached.containsKey('watchLinks');
+          if (!staleCycani && !staleBili && !oldLinks) return detail;
+          logger.debug('catalog', '详情缓存已过期，重新拉取 $internalId');
         } catch (e) {
           logger.warn('catalog', '缓存解析失败，重新拉取：$e');
         }

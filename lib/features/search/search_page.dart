@@ -8,9 +8,10 @@ import '../../app/widgets/empty_state.dart';
 import '../../app/widgets/page_scaffold.dart';
 import '../../app/widgets/section_header.dart';
 import '../catalog/catalog_providers.dart';
+import '../catalog/data/catalog_models.dart';
 import '../catalog/widgets/paged_grid_view.dart';
 
-/// 搜索页：中文走 B 站，拉丁字母同时查 AniList。
+/// 综合结果按番剧合并，切换来源可查看单个平台的版本。
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key});
 
@@ -31,6 +32,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   final TextEditingController _controller = TextEditingController();
   final List<String> _recent = <String>[];
   String _keyword = '';
+  CatalogSource? _source;
 
   @override
   void initState() {
@@ -78,11 +80,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(catalogRepositoryProvider);
-    final theme = Theme.of(context);
+    final source = _source;
+    final keyword = _keyword;
 
     return PageScaffold(
       title: '搜索',
-      subtitle: '同时搜索 ${ref.watch(catalogRepositoryProvider).searchSources.map((s) => s.label).join(' / ')}（中文、日文、西文都可以）',
+      subtitle: '综合搜索会合并同一部番剧。选定来源可查看该平台的版本。',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -106,6 +109,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       }),
                     ),
             ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final option in <CatalogSource?>[
+                null,
+                ...repo.searchSources,
+              ])
+                ChoiceChip(
+                  label: Text(option?.label ?? '综合'),
+                  selected: source == option,
+                  onSelected: (_) => setState(() => _source = option),
+                ),
+            ],
           ),
           const SizedBox(height: AppSpacing.lg),
           if (_keyword.isEmpty) ...[
@@ -148,21 +167,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               title: '输入关键词开始搜索',
               description: '支持中文名、日文原名与英文名；结果会标注来源。若没搜到，试试日文原名或罗马音。',
               compact: true,
-              action: Text(
-                '当前阶段：S2 元数据层',
-                style: theme.textTheme.bodySmall,
-              ),
             ),
           ] else ...[
             SectionHeader(
               title: '「$_keyword」的结果',
-              description:
-                  '${ref.watch(catalogRepositoryProvider).searchSources.map((s) => s.label).join(' + ')} 合并',
+              description: source?.label ?? '综合去重',
             ),
             PagedGridView(
-              resetToken: _keyword,
+              resetToken: (keyword, source),
+              mergeTitles: source == null,
               showSource: true,
-              fetch: (page) => repo.search(_keyword, page: page),
+              fetch: (page) => source == null
+                  ? repo.search(keyword, page: page)
+                  : ref
+                        .read(catalogAdaptersProvider)
+                        .firstWhere((a) => a.source == source)
+                        .search(keyword, page: page),
               onTap: (anime) =>
                   context.push('/bangumi/${Uri.encodeComponent(anime.id)}'),
               emptyTitle: '没有找到「$_keyword」',

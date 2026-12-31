@@ -1,6 +1,7 @@
 import '../../../core/network/api_client.dart';
 import 'bili_wbi.dart';
 import 'catalog_models.dart';
+import 'watch_link.dart';
 
 /// B 站番剧元数据。
 ///
@@ -226,6 +227,7 @@ class BiliCatalog {
       ),
       synopsis: _stripEm('${r['evaluate'] ?? ''}'),
       episodes: episodes,
+      watchLinks: WatchLink.bili(seasonId, r['episodes']),
       originalTitle: '${r['jp_title'] ?? r['alias'] ?? ''}',
       areas: areas,
       viewCount: _int(stat['views']),

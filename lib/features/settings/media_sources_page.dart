@@ -16,7 +16,30 @@ class MediaSourcesPage extends ConsumerStatefulWidget {
 
 class _SourcesState extends ConsumerState<MediaSourcesPage> {
   final checks = <String, String>{};
+  final timings = <String, int>{};
   bool saving = false;
+  bool testing = false;
+
+  Future<void> benchmark(List<MediaLibrary> items) async {
+    setState(() {
+      testing = true;
+      timings.clear();
+      checks.clear();
+    });
+    final queue = items.where((item) => item.enabled).iterator;
+    Future<void> worker() async {
+      while (mounted && queue.moveNext()) {
+        await check(queue.current);
+      }
+    }
+
+    try {
+      await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+    } finally {
+      if (mounted) setState(() => testing = false);
+    }
+  }
+
   Future<void> save(List<MediaLibrary> next) async {
     if (saving) return;
     setState(() => saving = true);
@@ -36,13 +59,17 @@ class _SourcesState extends ConsumerState<MediaSourcesPage> {
 
   Future<void> check(MediaLibrary item) async {
     final key = item.name;
-    setState(() => checks[key] = '检测中…');
+    setState(() {
+      checks[key] = '检测中…';
+      timings.remove(key);
+    });
     final timer = Stopwatch()..start();
     String message;
     try {
       await LibraryReader()
           .list(item, item.root)
           .timeout(const Duration(seconds: 10));
+      timings[key] = timer.elapsedMilliseconds;
       message = '目录可用 · ${timer.elapsedMilliseconds} ms';
     } on HttpException catch (e) {
       message = e.message.contains('401') || e.message.contains('403')
@@ -163,13 +190,44 @@ class _SourcesState extends ConsumerState<MediaSourcesPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
             child: AbsorbPointer(
-              absorbing: saving,
+              absorbing: saving || testing,
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
                   Text('播放顺序', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 8),
-                  const Text('从上到下尝试已启用的来源，播放失败时自动换线。检测仅检查目录访问和响应时间。'),
+                  const Text('从上到下尝试已启用的来源，播放失败时自动换线。检测目录响应时间，不能反映视频带宽或登录状态。'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.speed_rounded),
+                        label: Text(testing ? '正在检测' : '检测已启用源'),
+                        onPressed:
+                            !items.any((e) => e.enabled) ||
+                                checks.containsValue('检测中…')
+                            ? null
+                            : () => benchmark(items),
+                      ),
+                      if (!testing &&
+                          items.where((e) => e.enabled).length > 1 &&
+                          items
+                              .where((e) => e.enabled)
+                              .every((e) => checks.containsKey(e.name)) &&
+                          !checks.containsValue('检测中…') &&
+                          items.any(
+                            (e) => e.enabled && timings.containsKey(e.name),
+                          ))
+                        FilledButton.tonalIcon(
+                          icon: const Icon(Icons.sort_rounded),
+                          label: const Text('按响应时间排序'),
+                          onPressed: () => save(rankLibraries(items, timings)),
+                        ),
+                    ],
+                  ),
+                  if (testing) const LinearProgressIndicator(),
                   const SizedBox(height: 12),
                   for (final (index, item) in items.indexed)
                     Card(
@@ -237,10 +295,13 @@ class _SourcesState extends ConsumerState<MediaSourcesPage> {
                                   IconButton(
                                     tooltip: '移除配置，保留文件',
                                     icon: const Icon(Icons.delete_outline),
-                                    onPressed: () {
-                                      checks.remove(item.name);
-                                      save([...items]..removeAt(index));
-                                    },
+                                    onPressed: checks[item.name] == '检测中…'
+                                        ? null
+                                        : () {
+                                            checks.remove(item.name);
+                                            timings.remove(item.name);
+                                            save([...items]..removeAt(index));
+                                          },
                                   ),
                               ],
                             ),

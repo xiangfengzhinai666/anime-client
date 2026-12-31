@@ -71,6 +71,21 @@ class MediaLibrary {
   }
 }
 
+/// Move reachable sources first while keeping disabled slots and ties stable.
+List<MediaLibrary> rankLibraries(
+  List<MediaLibrary> items,
+  Map<String, int> timings,
+) {
+  final sorted = items.indexed.where((pair) => pair.$2.enabled).toList()
+    ..sort((a, b) {
+      final first = timings[a.$2.name] ?? 0x7fffffff;
+      final second = timings[b.$2.name] ?? 0x7fffffff;
+      return first == second ? a.$1.compareTo(b.$1) : first.compareTo(second);
+    });
+  var index = 0;
+  return [for (final item in items) item.enabled ? sorted[index++].$2 : item];
+}
+
 typedef MediaEntry = ({String name, String location, bool directory});
 
 class LibraryReader {

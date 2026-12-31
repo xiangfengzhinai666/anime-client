@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../app/widgets/empty_state.dart';
 import '../data/catalog_models.dart';
+import '../data/catalog_merge.dart';
 import 'anime_card.dart';
 
 /// 带「加载更多」的分页网格。
@@ -15,6 +16,7 @@ class PagedGridView extends StatefulWidget {
     required this.fetch,
     required this.onTap,
     this.showSource = false,
+    this.mergeTitles = false,
     this.emptyTitle = '没有结果',
     this.emptyDescription = '换个关键词或筛选条件试试',
     this.footerPadding = const EdgeInsets.symmetric(vertical: AppSpacing.xl),
@@ -24,6 +26,7 @@ class PagedGridView extends StatefulWidget {
   final Future<CatalogPage> Function(int page) fetch;
   final void Function(AnimeSummary anime) onTap;
   final bool showSource;
+  final bool mergeTitles;
   final String emptyTitle;
   final String emptyDescription;
   final EdgeInsets footerPadding;
@@ -39,6 +42,7 @@ class PagedGridView extends StatefulWidget {
 class PagedGridViewState extends State<PagedGridView> {
   final List<AnimeSummary> _items = [];
   int _page = 0;
+  int _generation = 0;
   bool _hasMore = true;
   bool _loading = false;
   Object? _error;
@@ -59,6 +63,7 @@ class PagedGridViewState extends State<PagedGridView> {
 
   void reset() {
     setState(() {
+      _generation++;
       _items.clear();
       _page = 0;
       _hasMore = true;
@@ -70,6 +75,7 @@ class PagedGridViewState extends State<PagedGridView> {
 
   Future<void> _loadNext() async {
     if (_loading || !_hasMore) return;
+    final generation = _generation;
     setState(() {
       _loading = true;
       _error = null;
@@ -77,15 +83,22 @@ class PagedGridViewState extends State<PagedGridView> {
 
     try {
       final result = await widget.fetch(_page + 1);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _page += 1;
-        _items.addAll(result.items);
+        final seen = _items.map((item) => item.id).toSet();
+        final fresh = result.items.where((item) => seen.add(item.id));
+        if (widget.mergeTitles && _items.isNotEmpty) {
+          final merged = CatalogMerger.merge(_items, fresh);
+          _items.addAll(merged.skip(_items.length));
+        } else {
+          _items.addAll(fresh);
+        }
         _hasMore = result.hasMore && result.items.isNotEmpty;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _error = e;
         _loading = false;

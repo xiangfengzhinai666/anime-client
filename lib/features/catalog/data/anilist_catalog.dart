@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../../core/network/api_client.dart';
 import 'catalog_models.dart';
+import 'watch_link.dart';
 
 /// AniList（GraphQL）元数据。
 ///
@@ -77,6 +78,8 @@ query ($id: Int) {
     genres
     status
     popularity
+    externalLinks { type url }
+    streamingEpisodes { title url }
     characters(sort: [ROLE, RELEVANCE, ID], perPage: 12) {
       edges {
         role
@@ -150,6 +153,7 @@ query ($id: Int) {
 
     return AnimeDetail(
       summary: summary,
+      watchLinks: WatchLink.aniList(m),
       synopsis: _plainText('${m['description'] ?? ''}'),
       originalTitle: '${_map(m['title'])['native'] ?? ''}',
       characters: characters,

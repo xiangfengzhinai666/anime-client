@@ -11,6 +11,7 @@ import 'catalog_providers.dart';
 import 'data/catalog_models.dart';
 import '../play/play_providers.dart';
 import 'widgets/show_link_card.dart';
+import 'widgets/watch_platforms.dart';
 import 'widgets/cover_image.dart';
 import 'widgets/episode_card_grid.dart';
 
@@ -170,6 +171,8 @@ class AnimeDetailPage extends ConsumerWidget {
                     ...data.summary.toJson(),
                     'title': scheduled.title,
                   }),
+                  watchLinks: data.watchLinks,
+                  episodes: data.episodes,
                   synopsis: data.synopsis,
                   originalTitle: data.originalTitle,
                   areas: data.areas,
@@ -285,6 +288,7 @@ class _DetailBody extends ConsumerWidget {
                 onPlay: play,
               ),
               const SizedBox(height: AppSpacing.xl),
+              if (!preview) WatchPlatforms(detail: detail),
               if (!preview && (metadata || episodes.isNotEmpty))
                 for (final target in targets) ...[
                   ShowLinkCard(detail: detail, target: target),

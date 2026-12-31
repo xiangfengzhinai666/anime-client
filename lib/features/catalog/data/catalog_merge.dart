@@ -39,7 +39,32 @@ class CatalogMerger {
     return merged;
   }
 
+  // Keep explicitly numbered seasons and parts distinct even when metadata
+  // has no year or both parts aired in the same year.
+  static final _season = RegExp(
+    r'第([一二三四五六七八九十\d]+)[季期]|(?:season\s*|\bs)(\d+)\b',
+    caseSensitive: false,
+  );
+  static final _part = RegExp(r'\bpart\s*(\d+)\b', caseSensitive: false);
+
+  static int _number(String title, RegExp pattern) {
+    final m = pattern.firstMatch(title);
+    if (m == null) return 1;
+    final value = m[1] ?? m[2]!;
+    final numeric = int.tryParse(value);
+    if (numeric != null) return numeric;
+    const digits = '零一二三四五六七八九';
+    if (!value.contains('十')) return digits.indexOf(value);
+    final parts = value.split('十');
+    return (parts.first.isEmpty ? 1 : digits.indexOf(parts.first)) * 10 +
+        (parts.last.isEmpty ? 0 : digits.indexOf(parts.last));
+  }
+
   static bool isDuplicate(AnimeSummary a, AnimeSummary b) {
+    if (_number(a.title, _season) != _number(b.title, _season) ||
+        _number(a.title, _part) != _number(b.title, _part)) {
+      return false;
+    }
     if (TitleMatcher.sameShow(
       titleA: a.title,
       titleB: b.title,
