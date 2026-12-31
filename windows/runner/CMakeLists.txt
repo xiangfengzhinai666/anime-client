@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
+  "guest_view.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -49,3 +50,24 @@ add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
     "$<TARGET_FILE_DIR:${BINARY_NAME}>/sqlite3.dll"
   COMMENT "Bundling vendored sqlite3.dll"
 )
+# Pin the Windows SDK. Offline builds may point WEBVIEW2_PACKAGE to
+# a previously downloaded NuGet package with the same digest.
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+include(FetchContent)
+set(WEBVIEW2_PACKAGE
+  "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3537.50/microsoft.web.webview2.1.0.3537.50.nupkg")
+if(DEFINED ENV{WEBVIEW2_PACKAGE})
+  file(TO_CMAKE_PATH "$ENV{WEBVIEW2_PACKAGE}" WEBVIEW2_PACKAGE)
+endif()
+FetchContent_Declare(webview2
+  URL "${WEBVIEW2_PACKAGE}"
+  URL_HASH SHA256=5ea526bbd728adda0da4d31219267e96460494a427e4894c4e09d9f320f4b9aa)
+FetchContent_MakeAvailable(webview2)
+set(WEBVIEW2_NATIVE "${webview2_SOURCE_DIR}/build/native")
+target_include_directories(${BINARY_NAME} SYSTEM PRIVATE "${WEBVIEW2_NATIVE}/include")
+target_link_libraries(${BINARY_NAME} PRIVATE
+  "${WEBVIEW2_NATIVE}/x64/WebView2LoaderStatic.lib" shlwapi version)
+install(FILES "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt"
+  DESTINATION "$<TARGET_FILE_DIR:${BINARY_NAME}>/licenses/WebView2" COMPONENT Runtime)

@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_tokens.dart';
+import '../../core/constants/app_info.dart';
 import '../../core/utils/dev_env.dart';
 import '../../core/logging/app_logger.dart';
 import '../catalog/catalog_providers.dart';
@@ -21,6 +22,7 @@ import '../danmaku/widgets/danmaku_overlay.dart';
 import '../danmaku/widgets/danmaku_panel.dart';
 import 'arrow_key_gesture.dart';
 import 'data/line_session.dart';
+import 'data/public_short.dart';
 import 'data/play_models.dart';
 import 'play_providers.dart';
 import '../catalog/data/guest_catalog.dart';
@@ -29,7 +31,8 @@ import 'widgets/cycani_login_dialog.dart';
 
 /// 播放页。
 ///
-/// 两种模式：
+/// 三种模式：
+/// - 公共短片：按固定片单 ID 打开，复用首帧检测和线路切换；
 /// - 在线：`/watch/{source}:{id}/{episode}`，由对应的播放源取得线路；
 /// - 本地：`/watch/local?path=...`，直接播本地文件（不依赖任何账号）。
 class PlayerPage extends ConsumerStatefulWidget {
@@ -38,11 +41,13 @@ class PlayerPage extends ConsumerStatefulWidget {
     this.internalId,
     this.episode = 1,
     this.localPath,
+    this.short,
   });
 
   final String? internalId;
   final int episode;
   final String? localPath;
+  final PublicShort? short;
 
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
 
@@ -224,6 +229,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
     });
 
     try {
+      final film = widget.short;
+      if (film != null) {
+        _lines = film.lines;
+        _session = LineSession(_lines);
+        await _tryLines(_retryPosition);
+        return;
+      }
       if (widget.isLocal) {
         _errorTitle = '本地文件播放失败';
         await _player.open(Media(widget.localPath!));
@@ -361,7 +373,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
         if (!mounted || _probe != probe) return;
         await player.setRate(rate);
         if (!mounted || _probe != probe) return;
-        await player.open(Media(_lines[index].url));
+        await player.open(Media(
+          _lines[index].url,
+          httpHeaders: widget.short == null ? null : const {
+            'User-Agent': 'AnimeClient/${AppInfo.version} (${AppInfo.repository})',
+          },
+        ));
         await controller.waitUntilFirstFrameRendered;
         if (resume > 0 && mounted && _probe == probe) {
           await player.seek(Duration(seconds: resume));
@@ -381,7 +398,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       });
       _log.debug('play', '线路 ${index+1} 已出画面，续播 $resume 秒');
       final name = session.safeName(_lines[index]);
-      if (name != null) unawaited(_rememberLine(name));
+      if (name != null && widget.internalId != null) unawaited(_rememberLine(name));
       _scheduleHide();
       _startSaveTimer();
       return;
@@ -534,9 +551,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.isLocal
+    final title = widget.short?.title ?? (widget.isLocal
         ? (widget.localPath ?? '').split(RegExp(r'[\\/]')).last
-        : '${_detail?.summary.title ?? '加载中'}${_episode == null ? '' : ' · ${_episode!.title}'}';
+        : '${_detail?.summary.title ?? '加载中'}${_episode == null ? '' : ' · ${_episode!.title}'}');
 
     return CallbackShortcuts(
       bindings: {
@@ -1141,7 +1158,7 @@ class _ErrorPanel extends StatelessWidget {
                 const SizedBox(height: 20),
                 if (guest != null) ...[
                   const Text(
-                    '试试游客片单 · 浏览器选集',
+                    '试试游客片单 · 平台选集',
                     style: TextStyle(color: Colors.white),
                   ),
                   const SizedBox(height: 8),

@@ -192,3 +192,10 @@ libmpv 与 ANGLE 归档。本机直连 GitHub 不通，所以：
 | `.ps1` 里中文导致解析报错 | Windows PowerShell 5.1 按 ANSI 读无 BOM 文件 | 用 UTF-8 with BOM 保存脚本 |
 | 中文文档被写成乱码 | `Get-Content`/`Set-Content` 在 5.1 默认按 ANSI 转码 | 改文件用编辑器/工具；必须用 PS 时显式 `-Encoding UTF8` 且先确认原编码 |
 | `flutter build` 后换了 VS 路径仍沿用旧缓存 | CMake 缓存记录了旧工具链 | `flutter clean` 后重建 |
+
+## S7.4.3 平台选集
+
+Windows x64 构建使用 [Microsoft.Web.WebView2 1.0.3537.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50)。
+CMake 默认从 NuGet 下载并校验 SHA-256。离线构建可将环境变量 `WEBVIEW2_PACKAGE` 指向本地同版 .nupkg 文件的绝对路径，校验值不变。静态链接加载器，许可文件随包放在 `licenses/WebView2`。
+
+目标电脑需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 才能使用内置平台页。运行时缺失或不支持访客模式时可手动改用浏览器，原生播放器不受影响。

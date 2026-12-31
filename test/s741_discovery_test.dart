@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:anime_client/features/catalog/data/catalog_merge.dart';
 import 'package:anime_client/features/catalog/data/catalog_models.dart';
@@ -103,6 +104,11 @@ void main() {
     expect(find.text('第 2 集'), findsNothing);
     await tester.tap(find.text('第 3 集'));
     await tester.pumpAndSettle();
+    if (Platform.isWindows) {
+      expect(opened, isNull);
+      await tester.tap(find.byTooltip('在浏览器打开'));
+      await tester.pumpAndSettle();
+    }
     expect(opened.toString(), 'https://www.bilibili.com/bangumi/play/ep13');
     expect(tester.takeException(), isNull);
   });

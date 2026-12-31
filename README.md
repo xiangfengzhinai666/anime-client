@@ -2,7 +2,7 @@
 
 Windows 优先的追番客户端，参照 [Sle2p/AniCh](https://github.com/Sle2p/AniCh) 的产品形态**重新实现**（非 fork：上游无 LICENSE，且其 1.5.x 版本不开源）。
 
-> 当前状态：**v0.8.2 测试版** · [免登录优先](docs/S7.4.2-REPORT.md) · [分源搜索与平台观看](docs/S7.4.1-REPORT.md) · [播放源管理](docs/S7.4-REPORT.md) · [独立番剧资料与收录](docs/S7.6.2-REPORT.md) · [放送状态与周表校正](docs/S7.6.1-REPORT.md) · [新番周表与待追](docs/S7.6-REPORT.md) · [手动匹配与自动换线](docs/S7-REPORT.md)。支持次元城、媒体文件夹、免登录 WebDAV 和本地文件。
+> 当前状态：**v0.8.3 测试版** · [客户端内观看与免登录短片](docs/S7.4.3-REPORT.md) · [免登录优先](docs/S7.4.2-REPORT.md) · [分源搜索与平台观看](docs/S7.4.1-REPORT.md) · [播放源管理](docs/S7.4-REPORT.md) · [独立番剧资料与收录](docs/S7.6.2-REPORT.md) · [放送状态与周表校正](docs/S7.6.1-REPORT.md) · [新番周表与待追](docs/S7.6-REPORT.md) · [手动匹配与自动换线](docs/S7-REPORT.md)。支持在客户端内打开 YouTube、ABEMA 和 B 站的选集页。经典短片、次元城、媒体文件夹、免登录 WebDAV 和本地文件使用原生播放器。
 > 阶段报告：[S3](docs/S3-REPORT.md) · [S3 复验](docs/S3-VERIFY.md) · [S4（进行中）](docs/S4-REPORT.md) · [S4 长播测试](docs/S4-LONGPLAY.md) · [S5](docs/S5-REPORT.md) · [加新源](docs/ADD-SOURCE.md) · [S6 打包](docs/S6-REPORT.md) · [S7 计划](docs/S7-PLAN.md) · 待办与延后项：[docs/BACKLOG.md](docs/BACKLOG.md)  
 > 阶段报告：[S0](docs/S0-REPORT.md) · [S0 复验](docs/S0-VERIFY.md) · [S1](docs/S1-REPORT.md) · [S1 复验](docs/S1-VERIFY.md) · [S2](docs/S2-REPORT.md)
 
@@ -27,6 +27,8 @@ flutter test                        # 运行全部测试
 flutter run -d windows              # 开发运行
 flutter build windows --release     # 产出 build\windows\x64\runner\Release\anime_client.exe
 ```
+
+内置平台页面使用 Microsoft Edge WebView2 Runtime。首次构建会校验并解压指定版本的 WebView2 SDK，离线构建方法见 [工具链](docs/TOOLCHAIN.md)。
 
 Windows 的发布构建建议放在纯英文路径下。若出现 gen_snapshot 无法读取 app.dill，请在纯英文路径重新构建。
 
@@ -64,7 +66,7 @@ lib/
 | 播放 | media_kit (libmpv) | 硬解 / HLS / 截图 / 倍速 |
 | 状态管理 | Riverpod | 可测、依赖清晰 |
 | 本地存储 | drift (SQLite) | 历史、追番、进度、弹幕缓存 |
-| 源接入 | 搜索与详情使用适配器 | 播放源仍为次元城，多源播放在 S7 接入 |
+| 源接入 | 搜索与详情使用适配器 | 原生线路与平台网页分别处理 |
 
 ## 阶段划分
 
@@ -79,7 +81,8 @@ lib/
 | S6 | 打包（exe / 安装器） | ✅ 完成 |
 | S6.1 | 续播、历史、匹配与设置修复 | [自动化测试通过](docs/S6.1-REPORT.md)，用户已完成联网及长播复验 |
 | S7.0–7.3 | 番剧映射、播放源注册、自动换线、弹幕路由 | Windows 测试版 |
-| S7.4–7.5 | 更多播放源、弹幕服务 | 等待接口条件 |
+| S7.4–7.4.3 | 片源管理、游客搜索、平台内置选集、经典短片 | Windows 测试版 |
+| S7.5 | 更多弹幕服务 | 等待接口条件 |
 | S7.6 | 新番周表、应用内更新提醒、追番联动 | Windows 测试版 |
 | S7.6.1 | 放送状态校正、归档、首页排期与跨季待追 | Windows 测试版 |
 | S7.6.2 | 独立资料周表、本站收录筛选、分集校验 | Windows 测试版 |

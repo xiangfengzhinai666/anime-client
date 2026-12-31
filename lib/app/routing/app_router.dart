@@ -6,6 +6,7 @@ import '../../core/utils/dev_env.dart';
 import '../../features/catalog/detail_page.dart';
 import '../../features/history/history_page.dart';
 import '../../features/library/weekly_page.dart';
+import '../../features/play/data/public_short.dart';
 import '../../features/play/player_page.dart';
 import '../../features/settings/settings_page.dart';
 import '../shell/app_shell.dart';
@@ -62,6 +63,15 @@ GoRouter buildRouter({int initialTab = 0}) {
         builder: (context, state) => PlayerPage(
           localPath: state.uri.queryParameters['path'] ?? '',
         ),
+      ),
+      GoRoute(
+        path: '/short/:film',
+        builder: (context, state) {
+          final film = PublicShort.byId(state.pathParameters['film']);
+          return film == null
+              ? const _RouterErrorPage(message: '没有找到这部短片')
+              : PlayerPage(short: film);
+        },
       ),
       GoRoute(
         path: '/watch/:id/:ep',

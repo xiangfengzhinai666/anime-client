@@ -27,6 +27,10 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  guest_view_ = std::make_unique<GuestView>(
+      flutter_controller_->engine()->messenger(),
+      flutter_controller_->view()->GetNativeWindow());
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -40,6 +44,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  guest_view_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -67,5 +72,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
   }
 
-  return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  const LRESULT handled = Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  if (guest_view_ && (message == WM_SIZE || message == WM_DPICHANGED ||
+                      message == WM_MOVE)) {
+    guest_view_->Resize();
+  }
+  return handled;
 }

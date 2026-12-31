@@ -71,7 +71,7 @@ void main() {
     expect(GuestOption.fromId('unknown', '1-1'), isNull);
     expect(WatchLink.parse('https://abema.tv/video/title/abc'), isNull);
   });
-  testWidgets('游客片单独立于网络搜索，窄屏可直接打开官方片单', (tester) async {
+  testWidgets('游客片单独立于网络搜索，窄屏可在内置播放失败后选择浏览器', (tester) async {
     useMobileSize(tester);
     Uri? opened;
     final db = newMemoryDatabase();
@@ -101,6 +101,13 @@ void main() {
     await tester.ensureVisible(find.text('Ani-One 中文').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ani-One 中文').first);
+    await tester.pumpAndSettle();
+    if (Platform.isWindows) {
+      expect(opened, isNull);
+      expect(find.text('无法打开内置播放器'), findsOneWidget);
+      await tester.tap(find.byTooltip('在浏览器打开'));
+      await tester.pumpAndSettle();
+    }
     expect(opened?.host, 'www.youtube.com');
     expect(
       opened?.queryParameters['list'],

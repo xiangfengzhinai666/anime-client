@@ -199,7 +199,7 @@ class _SourcesState extends ConsumerState<MediaSourcesPage> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('免登录优先'),
                     subtitle: const Text(
-                      '综合搜索、详情和播放失败时，优先展示游客片单。浏览器打开，不改变下方客户端内的线路顺序。',
+                      '综合搜索、详情和播放失败时，优先展示游客片单。在客户端内选集，保留下方原有的线路顺序。',
                     ),
                     value: ref.watch(guestFirstProvider).valueOrNull ?? true,
                     onChanged: (on) async {

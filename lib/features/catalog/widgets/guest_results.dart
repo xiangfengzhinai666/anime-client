@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../play/data/public_short.dart';
 import '../data/guest_catalog.dart';
 import 'watch_platforms.dart';
 
-const guestHint = '浏览器打开官方片单。部分集数可能受地区、限免时间或会员权限限制。';
+const guestHint = '客户端内打开官方页面选集，可切换平台或用浏览器打开。地区、限免和会员限制仍适用，网页进度不回写。';
 
 class GuestButtons extends ConsumerWidget {
   const GuestButtons({super.key, required this.show});
@@ -17,7 +19,7 @@ class GuestButtons extends ConsumerWidget {
       children: [
         for (final (index, option) in show.options.indexed)
           Tooltip(
-            message: option.link.uri.host,
+            message: '在客户端内打开 ${option.link.uri.host}',
             child: FilledButton.icon(
               style: index == 0
                   ? null
@@ -29,8 +31,9 @@ class GuestButtons extends ConsumerWidget {
                           .colorScheme
                           .onSecondaryContainer,
                     ),
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              onPressed: () => openWatchPage(context, ref, option.link),
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              onPressed: () =>
+                  openPlatform(context, ref, show.title, show.options, index),
               label: Text(option.label),
             ),
           ),
@@ -55,6 +58,40 @@ class _GuestResultsState extends ConsumerState<GuestResults> {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
+    final films = PublicShort.search(widget.keyword);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (films.isNotEmpty) ...[
+          Text('经典短片 · 免登录点播', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            '村田安司作品 · Wikimedia Commons · 支持原片与流畅线路',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final film in films)
+                FilledButton.tonalIcon(
+                  onPressed: () => context.push('/short/${film.name}'),
+                  icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+                  label: Text(
+                    '${film.title}  ·  ${film.year}  ·  ${film.runtime}',
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+        ],
+        _platforms(ref, theme, films.isNotEmpty),
+      ],
+    );
+  }
+
+  Widget _platforms(WidgetRef ref, ThemeData theme, bool hasShorts) {
     final state = ref.watch(guestCatalogProvider);
     final catalog = state.valueOrNull;
     if (catalog == null) {
@@ -69,7 +106,7 @@ class _GuestResultsState extends ConsumerState<GuestResults> {
     }
     final results = catalog.search(widget.keyword);
     if (results.isEmpty) {
-      return widget.only
+      return widget.only && !hasShorts
           ? const Text('游客片单暂未收录这部作品，试试原名或综合搜索。')
           : const SizedBox.shrink();
     }
