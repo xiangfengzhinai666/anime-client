@@ -87,7 +87,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     return PageScaffold(
       title: '搜索',
-      subtitle: '游客片单可直接查找公开播放页。综合搜索会合并同一部番剧。',
+      subtitle: 'AcFun 可免登录播放免费集。XDM 为第三方站点，仅单独选择时搜索。',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -143,7 +143,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           const SizedBox(height: AppSpacing.lg),
           if (_guestOnly)
             GuestResults(key: ValueKey(keyword), keyword: keyword, only: true)
-          else if (_keyword.isEmpty) ...[
+          else if (_keyword.isEmpty && source != CatalogSource.acfun) ...[
             if (_recent.isNotEmpty) ...[
               SectionHeader(
                 title: '最近搜索',
@@ -188,7 +188,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             if (source == null)
               GuestResults(key: ValueKey(keyword), keyword: keyword),
             SectionHeader(
-              title: '「$_keyword」的结果',
+              title: keyword.isEmpty ? 'AcFun · 含免费集的番剧' : '「$_keyword」的结果',
               description: source?.label ?? '综合去重',
             ),
             PagedGridView(

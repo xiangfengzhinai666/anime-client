@@ -241,6 +241,10 @@ class MediaPlan {
     AnimeDetail detail, {
     LibraryReader? reader,
   }) async {
+    // 独立游客源不受次元城登录和启用状态影响，保留用户媒体库作为备选。
+    if (detail.summary.source.guestNative) {
+      sources = [MediaLibrary.builtin, ...sources.where((l) => l.kind != LibraryKind.cycani)];
+    }
     final results = await Future.wait([
       for (final l in sources)
         if (l.enabled)

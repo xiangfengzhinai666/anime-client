@@ -2,7 +2,7 @@
 
 Windows 优先的追番客户端，参照 [Sle2p/AniCh](https://github.com/Sle2p/AniCh) 的产品形态**重新实现**（非 fork：上游无 LICENSE，且其 1.5.x 版本不开源）。
 
-> 当前状态：**v0.8.3 测试版** · [客户端内观看与免登录短片](docs/S7.4.3-REPORT.md) · [免登录优先](docs/S7.4.2-REPORT.md) · [分源搜索与平台观看](docs/S7.4.1-REPORT.md) · [播放源管理](docs/S7.4-REPORT.md) · [独立番剧资料与收录](docs/S7.6.2-REPORT.md) · [放送状态与周表校正](docs/S7.6.1-REPORT.md) · [新番周表与待追](docs/S7.6-REPORT.md) · [手动匹配与自动换线](docs/S7-REPORT.md)。支持在客户端内打开 YouTube、ABEMA 和 B 站的选集页。经典短片、次元城、媒体文件夹、免登录 WebDAV 和本地文件使用原生播放器。
+> 当前状态：**v0.8.4 测试版** · [AcFun 与 XDM 免登录播放](docs/S7.4.4-REPORT.md) · [客户端内观看与免登录短片](docs/S7.4.3-REPORT.md) · [免登录优先](docs/S7.4.2-REPORT.md) · [分源搜索与平台观看](docs/S7.4.1-REPORT.md) · [播放源管理](docs/S7.4-REPORT.md) · [独立番剧资料与收录](docs/S7.6.2-REPORT.md) · [放送状态与周表校正](docs/S7.6.1-REPORT.md) · [新番周表与待追](docs/S7.6-REPORT.md) · [手动匹配与自动换线](docs/S7-REPORT.md)。支持在客户端内打开 YouTube、ABEMA 和 B 站的选集页。AcFun 免费集、手动选择的 XDM、经典短片、次元城、媒体文件夹、免登录 WebDAV 和本地文件使用原生播放器。
 > 阶段报告：[S3](docs/S3-REPORT.md) · [S3 复验](docs/S3-VERIFY.md) · [S4（进行中）](docs/S4-REPORT.md) · [S4 长播测试](docs/S4-LONGPLAY.md) · [S5](docs/S5-REPORT.md) · [加新源](docs/ADD-SOURCE.md) · [S6 打包](docs/S6-REPORT.md) · [S7 计划](docs/S7-PLAN.md) · 待办与延后项：[docs/BACKLOG.md](docs/BACKLOG.md)  
 > 阶段报告：[S0](docs/S0-REPORT.md) · [S0 复验](docs/S0-VERIFY.md) · [S1](docs/S1-REPORT.md) · [S1 复验](docs/S1-VERIFY.md) · [S2](docs/S2-REPORT.md)
 
@@ -18,6 +18,10 @@ flutter build windows --release
 ```
 
 ![图标各尺寸](docs/assets/icon-sizes.png)
+
+## 免登录看番
+
+打开“搜索 → 游客片单”，选择 AcFun 的“播放第 1 集”或“选集”。单选 AcFun 可以浏览当前索引的 27 部番剧，实际免费范围以播放时为准。XDM 是第三方站点，仅在主动选择后查询，可以在搜索页单独切换。详见[入口筛查与验证结果](docs/S7.4.4-REPORT.md)。
 
 ## 快速开始
 

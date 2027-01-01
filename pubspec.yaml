@@ -1,7 +1,7 @@
 name: anime_client
 description: "追番客户端（个人自用，AniCh 形态复刻）"
 publish_to: 'none'
-version: 0.8.3+16
+version: 0.8.4+17
 
 environment:
   sdk: ^3.13.7
@@ -46,3 +46,4 @@ flutter:
   assets:
     - assets/branding/
     - assets/guest.json
+    - assets/acfun.json

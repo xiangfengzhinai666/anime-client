@@ -12,6 +12,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../core/constants/app_info.dart';
+import '../../core/network/api_client.dart';
 import '../../core/utils/dev_env.dart';
 import '../../core/logging/app_logger.dart';
 import '../catalog/catalog_providers.dart';
@@ -28,6 +29,18 @@ import 'play_providers.dart';
 import '../catalog/data/guest_catalog.dart';
 import '../catalog/widgets/guest_results.dart';
 import 'widgets/cycani_login_dialog.dart';
+
+/// 网络代理由系统环境提供。缺少 httpproxy 时，FFmpeg 无法按整集
+/// 打开 HLS，播放器可能退回到逐条播放几秒钟的分片。
+PlayerConfiguration playbackConfiguration(String? internalId) {
+  final source = internalId?.split(':').first;
+  if (source != CatalogSource.acfun.key && source != CatalogSource.xdm.key) {
+    return const PlayerConfiguration();
+  }
+  return const PlayerConfiguration(
+    protocolWhitelist: ['tcp', 'tls', 'http', 'https', 'httpproxy', 'crypto'],
+  );
+}
 
 /// 播放页。
 ///
@@ -136,7 +149,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
   }
 
   void _createPlayer() {
-    _player = Player();
+    _player = Player(configuration: playbackConfiguration(widget.internalId));
     _controller = VideoController(_player);
     // 限制 mpv 的前向/回退缓存：长播时默认缓存能涨到几百 MB
     final platform = _player.platform;
@@ -302,7 +315,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       await _tryLines(_retryPosition > 0 ? _retryPosition : resume);
     } catch (e) {
       if (!mounted) return;
-      final message = widget.isLocal ? lineError(e) : '$e';
+      final message = widget.isLocal ? lineError(e) : e is ApiException ? e.userMessage : '$e';
       setState(() {
         if (widget.isLocal) {
           _errorTitle = '本地文件播放失败';
@@ -368,22 +381,31 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
       final player = _player;
       final controller = _controller;
       final probe = _probe = FrameProbe();
+      final line = _lines[index];
       final failure = await probe.run(() async {
+        final platform = player.platform;
+        final timeout = line.networkTimeout;
+        if (platform is NativePlayer && timeout != null) {
+          await platform.setProperty('network-timeout', timeout.inSeconds.toString());
+          if (!mounted || _probe != probe) return;
+        }
         await player.setVolume(volume);
         if (!mounted || _probe != probe) return;
         await player.setRate(rate);
         if (!mounted || _probe != probe) return;
         await player.open(Media(
-          _lines[index].url,
-          httpHeaders: widget.short == null ? null : const {
-            'User-Agent': 'AnimeClient/${AppInfo.version} (${AppInfo.repository})',
-          },
+          line.url,
+          httpHeaders: widget.short == null
+              ? (line.referer == null ? null : {'Referer': line.referer!})
+              : const {
+                  'User-Agent': 'AnimeClient/${AppInfo.version} (${AppInfo.repository})',
+                },
         ));
         await controller.waitUntilFirstFrameRendered;
         if (resume > 0 && mounted && _probe == probe) {
           await player.seek(Duration(seconds: resume));
         }
-      });
+      }, timeout: line.firstFrameTimeout);
       if (!mounted || _probe != probe) return;
       _probe = null;
       if (failure != null) {
@@ -601,6 +623,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> with WindowListener {
                     const ColoredBox(color: Colors.black),
                   if (_ready && _episode != null)
                     _buildDanmakuLayer(),
+                  if (!_connecting && !_ready && _error == null && !widget.isLocal && widget.short == null)
+                    const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      CircularProgressIndicator(strokeWidth: 3),
+                      SizedBox(height: 16),
+                      Text('正在获取分集与线路', style: TextStyle(color: Colors.white)),
+                    ])),
                   if (_connecting)
                     Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const CircularProgressIndicator(strokeWidth: 3),

@@ -8,7 +8,7 @@ import 'cycani_catalog.dart';
 /// 以后要接新源，只需要：
 /// 1. 写一个客户端（像 [BiliCatalog] 那样有 `search` / `detail`）；
 /// 2. 在 [defaultCatalogAdapters] 里加一条，或者通过 `extra` 传进来。
-/// 搜索页会自动把新源一起查、一起合并，不需要改搜索逻辑。
+/// 仅限手动选择的源应同时从综合搜索和自动匹配中排除。
 typedef CatalogSearchFn = Future<CatalogPage> Function(
   String keyword, {
   required int page,

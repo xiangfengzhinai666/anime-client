@@ -71,10 +71,10 @@ Future<void> _playResolved(
                 label: '手动匹配',
                 onPressed: () {
                   if (context.mounted) {
-                    editShowLink(
+                    choosePlaySource(
                       context,
                       detail,
-                      registry.adapters.first.source,
+                      registry.adapters.map((a) => a.source).toList(),
                     );
                   }
                 },
@@ -267,7 +267,7 @@ class _DetailBody extends ConsumerWidget {
                 null)
               CatalogSource.anilist,
           ]
-        : registry.adapters.map((a) => a.source).toList();
+        : registry.adapters.take(1).map((a) => a.source).toList();
 
     return SingleChildScrollView(
       padding: AppSpacing.page,
@@ -281,7 +281,7 @@ class _DetailBody extends ConsumerWidget {
                 detail: detail,
                 guest: guest,
                 loginRequired:
-                    direct &&
+                    summary.source == CatalogSource.cycani &&
                     episodes.isNotEmpty &&
                     !libraryEpisodes.containsKey(episodes.first.index) &&
                     ref.watch(cycaniSessionProvider) == null,

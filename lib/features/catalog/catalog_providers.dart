@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers/app_providers.dart';
@@ -8,6 +9,8 @@ import '../../core/images/disk_image_cache.dart';
 import '../../core/images/cover_cache.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/daos.dart';
+import '../play/data/guest_sources.dart';
+import 'data/guest_catalog.dart';
 import 'data/anilist_catalog.dart';
 import 'data/airing_calendar.dart';
 import 'data/bili_catalog.dart';
@@ -52,8 +55,22 @@ final catalogCacheDaoProvider = Provider<CatalogCacheDao>((ref) {
   return CatalogCacheDao(ref.watch(appDatabaseProvider));
 });
 
+final acfunIndexProvider = FutureProvider<List<AnimeSummary>>((ref) async =>
+    AcFunSource.index(await rootBundle.loadString('assets/acfun.json')));
+
+final acFunSourceProvider = Provider((ref) => AcFunSource(
+  guestReader(ref.watch(apiClientProvider)), () => ref.read(acfunIndexProvider.future),
+));
+final xdmSourceProvider = Provider((ref) => XdmSource(guestReader(ref.watch(apiClientProvider))));
+
 final catalogAdaptersProvider = Provider<List<CatalogSourceAdapter>>((ref) {
   return defaultCatalogAdapters(
+    extra: [
+      ref.watch(acFunSourceProvider).adapter(
+        ref.watch(guestFirstProvider.select((value) => value.valueOrNull != false)),
+      ),
+      ref.watch(xdmSourceProvider).adapter,
+    ],
     bili: ref.watch(biliCatalogProvider),
     anilist: ref.watch(anilistCatalogProvider),
     cycani: ref.watch(cycaniCatalogProvider),
@@ -204,7 +221,8 @@ final animeProgressProvider =
 /// 详情：按 `source:id` 拉取并缓存。
 final animeDetailProvider =
     FutureProvider.family<AnimeDetail, String>((ref, internalId) {
-  return ref.watch(catalogRepositoryProvider).detail(internalId);
+  // 读取偏好会改变搜索排序。不要让冷启动时到达的偏好打断进行中的详情请求。
+  return ref.read(catalogRepositoryProvider).detail(internalId);
 });
 
 /// 详情补充：用 AniList 补角色/简介，失败返回 null。

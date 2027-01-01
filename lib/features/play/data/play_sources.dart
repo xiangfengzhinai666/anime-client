@@ -68,6 +68,7 @@ class PlaybackSources {
       ...titleQueryVariants(summary.subtitle),
     };
     for (final adapter in adapters) {
+      if (adapter.source == CatalogSource.xdm) continue;
       final found = <AnimeSummary>[];
       final checked = <String>{};
       for (final query in queries.take(8)) {

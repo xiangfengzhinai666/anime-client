@@ -21,6 +21,32 @@ Future<bool> editShowLink(
     ) ??
     false;
 
+Future<void> choosePlaySource(BuildContext context, AnimeDetail detail,
+    List<CatalogSource> options) async {
+  if (options.isEmpty) return;
+  final selected = options.length == 1 ? options.first : await showDialog<CatalogSource>(
+    context: context,
+    builder: (dialog) => SimpleDialog(
+      title: const Text('选择播放源'),
+      children: [
+        for (final option in options)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog, option),
+            child: Text(switch (option) {
+              CatalogSource.acfun => 'AcFun · 免费集',
+              CatalogSource.xdm => 'XDM · 第三方站点',
+              CatalogSource.cycani => '次元城 · 需登录',
+              _ => option.label,
+            }),
+          ),
+      ],
+    ),
+  );
+  if (context.mounted && selected != null) {
+    await editShowLink(context, detail, selected);
+  }
+}
+
 class ShowLinkCard extends ConsumerWidget {
   const ShowLinkCard({super.key, required this.detail, required this.target});
   final AnimeDetail detail;
@@ -29,8 +55,8 @@ class ShowLinkCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = detail.summary;
-    final direct =
-        ref.watch(playbackSourcesProvider).forSource(current.source) != null;
+    final registry = ref.watch(playbackSourcesProvider);
+    final direct = registry.forSource(current.source) != null;
     final index = ref.watch(currentLinksProvider);
     final link = direct
         ? index.fromPlay(current.id, target)
@@ -40,9 +66,9 @@ class ShowLinkCard extends ConsumerWidget {
     final colors = theme.colorScheme;
     final text = link == null
         ? (direct
-              ? '自动匹配 B 站的分集封面和弹幕'
+              ? (current.source.guestNative ? '可手动关联 B 站分集封面和弹幕' : '自动匹配 B 站的分集封面和弹幕')
               : current.source == CatalogSource.anilist
-              ? '可手动关联本站条目，按实际收录分集播放'
+              ? '选择播放源，按实际收录分集播放'
               : '播放时自动寻找同名番剧')
         : '${link.catalog.source.label} 第 ${link.catalogEpisode} 集  ↔  ${link.play.source.label} 第 ${link.playEpisode} 集';
 
@@ -74,7 +100,7 @@ class ShowLinkCard extends ConsumerWidget {
             children: [
               Text(
                 other == null
-                    ? (direct ? '分集与弹幕' : '${target.label}播放源')
+                    ? (direct ? '分集与弹幕' : '播放源')
                     : '${other.source.label} · ${other.title}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -94,7 +120,9 @@ class ShowLinkCard extends ConsumerWidget {
           TextButton(onPressed: reset, child: const Text('恢复自动')),
         FilledButton.tonalIcon(
           icon: const Icon(Icons.tune_rounded, size: 18),
-          onPressed: () => editShowLink(context, detail, target),
+          onPressed: () => direct
+              ? editShowLink(context, detail, target)
+              : choosePlaySource(context, detail, registry.adapters.map((a) => a.source).toList()),
           label: Text(link == null ? '手动匹配' : '更改匹配'),
         ),
       ],

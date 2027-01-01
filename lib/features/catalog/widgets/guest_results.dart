@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../play/data/public_short.dart';
+import '../../play/data/guest_sources.dart';
+import '../catalog_providers.dart';
 import '../data/guest_catalog.dart';
 import 'watch_platforms.dart';
 
@@ -52,6 +54,7 @@ class GuestResults extends ConsumerStatefulWidget {
 
 class _GuestResultsState extends ConsumerState<GuestResults> {
   int limit = 12;
+  int nativeLimit = 3;
   @override
   Widget build(BuildContext context) {
     if (!widget.only && ref.watch(guestFirstProvider).valueOrNull == false) {
@@ -59,9 +62,67 @@ class _GuestResultsState extends ConsumerState<GuestResults> {
     }
     final theme = Theme.of(context);
     final films = PublicShort.search(widget.keyword);
+    final shows = AcFunSource.matches(
+      ref.watch(acfunIndexProvider).valueOrNull ?? const [],
+      widget.keyword,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (shows.isNotEmpty) ...[
+          Text('AcFun · 免登录播放', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text('仅列出免费正片，实际可看集数以播放时为准。', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 8),
+          for (final show in shows.take(widget.only ? nativeLimit : 2))
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 6,
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${show.title}  ·  ${show.status}',
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => context.push(
+                            '/watch/${Uri.encodeComponent(show.id)}/1',
+                          ),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                          label: const Text('播放第 1 集'),
+                        ),
+                        TextButton(
+                          onPressed: () => context.push(
+                            '/bangumi/${Uri.encodeComponent(show.id)}',
+                          ),
+                          child: const Text('选集'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (widget.only && shows.length > nativeLimit)
+            Center(
+              child: TextButton(
+                onPressed: () => setState(() => nativeLimit += 12),
+                child: Text('更多 AcFun 番剧 · 共 ${shows.length} 部'),
+              ),
+            ),
+          const SizedBox(height: 12),
+        ],
         if (films.isNotEmpty) ...[
           Text('经典短片 · 免登录点播', style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
@@ -86,7 +147,7 @@ class _GuestResultsState extends ConsumerState<GuestResults> {
           ),
           const SizedBox(height: 20),
         ],
-        _platforms(ref, theme, films.isNotEmpty),
+        _platforms(ref, theme, films.isNotEmpty || shows.isNotEmpty),
       ],
     );
   }

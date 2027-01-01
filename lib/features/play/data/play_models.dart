@@ -2,10 +2,24 @@ import '../../danmaku/data/danmaku_models.dart';
 
 /// 一条播放线路（次元城返回的 name/url）。
 class PlayLine {
-  const PlayLine({required this.name, required this.url, this.danmaku});
+  const PlayLine({required this.name, required this.url, this.danmaku})
+      : referer = null,
+        networkTimeout = null,
+        firstFrameTimeout = const Duration(seconds: 15);
+
+  // HLS 首帧可能需要串行加载清单、分片。单次网络等待和首帧总等待分别限制。
+  const PlayLine.guestHls({required this.name, required this.url, required String page})
+      : referer = page,
+        danmaku = null,
+        networkTimeout = const Duration(seconds: 20),
+        firstFrameTimeout = const Duration(seconds: 45);
 
   final String name;
   final String url;
+  final String? referer;
+  final Duration? networkTimeout;
+  final Duration firstFrameTimeout;
+
   /// null 继承播放源，空集合明确禁用这条线路的全部弹幕。
   final Set<DanmakuSource>? danmaku;
 

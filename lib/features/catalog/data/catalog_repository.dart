@@ -88,8 +88,8 @@ class CatalogRepositoryImpl implements CatalogRepository {
 
     // 查询扩展：缩写/俗称（EVA、巨人、咒术）展开成正式名再查
     final queries = expandSearchQuery(kw);
-    // 所有已注册的源（新的源加进适配器列表即可，这里不用改）
-    final ordered = _ordered;
+    // 第三方 XDM 只在单独选择时搜索，不发送综合搜索和扩展词。
+    final ordered = _ordered.where((a) => a.source != CatalogSource.xdm).toList();
 
     // 每个源各查一次，单个源失败不影响其它源
     final pages = <CatalogSource, CatalogPage>{};
@@ -291,6 +291,7 @@ class CatalogRepositoryImpl implements CatalogRepository {
             CatalogSource.bili => await bili.detail(sourceId),
             CatalogSource.anilist => await anilist.detail(sourceId),
             CatalogSource.cycani => await cycani.detail(sourceId),
+            CatalogSource.acfun || CatalogSource.xdm => throw StateError('播放源未注册'),
           };
 
     if (force && detail.summary.source == CatalogSource.cycani &&

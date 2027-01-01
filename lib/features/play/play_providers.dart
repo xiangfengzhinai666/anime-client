@@ -61,14 +61,24 @@ final playRepositoryProvider = Provider<PlayRepository>((ref) {
 final playbackSourcesProvider = Provider<PlaybackSources>((ref) {
   final catalog = ref.watch(catalogAdaptersProvider);
   final repo = ref.watch(playRepositoryProvider);
-  return PlaybackSources([
+  final adapters = [
+    for (final a in catalog.where((a) => a.source.guestNative))
+      PlaySourceAdapter(
+        catalog: a,
+        canPlay: (ep) => ep.sectionId.isNotEmpty,
+        lines: a.source == CatalogSource.acfun
+            ? ref.watch(acFunSourceProvider).lines
+            : ref.watch(xdmSourceProvider).lines,
+        danmaku: const {DanmakuSource.bilibili},
+      ),
     PlaySourceAdapter(
       catalog: catalog.firstWhere((a) => a.source == CatalogSource.cycani),
       canPlay: (ep) => ep.sectionId.isNotEmpty,
       lines: (ep) => repo.linesForSection(ep.sectionId),
       danmaku: const {DanmakuSource.server, DanmakuSource.bilibili},
     ),
-  ]);
+  ]..sort((a, b) => a.catalog.priority.compareTo(b.catalog.priority));
+  return PlaybackSources(adapters);
 });
 
 final mediaLibrariesProvider = StreamProvider<List<MediaLibrary>>((ref) =>
@@ -83,7 +93,7 @@ final mediaPlanProvider = FutureProvider.autoDispose.family<MediaPlan,String>((r
 /// 媒体库不再提供这集时，回到资料页。
 Future<String> resumeRoute(WidgetRef ref, String id, int episode) async {
   final encoded = Uri.encodeComponent(id);
-  if (id.startsWith('cycani:')) return '/watch/$encoded/$episode';
+  if (id.startsWith('cycani:') || id.startsWith('acfun:') || id.startsWith('xdm:')) return '/watch/$encoded/$episode';
   try {
     final plan = await ref.read(mediaPlanProvider(id).future);
     if (plan.numbers.contains(episode)) return '/watch/$encoded/$episode';

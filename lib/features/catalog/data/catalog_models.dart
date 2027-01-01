@@ -7,7 +7,11 @@ import 'watch_link.dart';
 enum CatalogSource {
   bili('bili', 'B站'),
   anilist('anilist', 'AniList'),
-  cycani('cycani', '次元城');
+  cycani('cycani', '次元城'),
+  acfun('acfun', 'AcFun'),
+  xdm('xdm', 'XDM');
+
+  bool get guestNative => this == acfun || this == xdm;
 
   const CatalogSource(this.key, this.label);
 

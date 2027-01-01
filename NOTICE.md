@@ -38,3 +38,7 @@
 - [The Animal Olympics (1928)](https://commons.wikimedia.org/wiki/File:The_Animal_Olympics_(1928).webm) · Yasuji Murata
 - [Tarô-san no kisha (1929)](https://commons.wikimedia.org/wiki/File:Tar%C3%B4-san_no_kisha_(1929).webm) · Yasuji Murata
 - [Kobu-tori Jiisan (1929)](https://commons.wikimedia.org/wiki/File:Kobu-tori_Jiisan_(1929).webm) · Chuzo Aoji、Yasuji Murata
+
+## 免登录番剧片单与播放
+
+[AcFun](https://www.acfun.cn/bangumilist) 提供番剧条目、免费标记和播放信息。内置片单为 2027-01-01 抽样的条目索引。XDM 为用户单独选择的第三方服务。客户端不托管或随包分发这些视频，站点内容及权利归相应权利人所有，使用范围受站点条款、地区和授权限制。

@@ -105,7 +105,7 @@ class AnimeCard extends ConsumerWidget {
     }
     if (anime.airing != null) return anime.availability;
     // status 里已经带集数（"全26话"/"更新至第8集"）时，不再重复显示总集数
-    final statusHasEpisodes = anime.status.contains('话');
+    final statusHasEpisodes = anime.status.contains('话') || anime.status.endsWith('集');
     final parts = <String>[
       if (anime.year != null) '${anime.year}',
       if (!statusHasEpisodes && (anime.totalEpisodes ?? 0) > 0)
